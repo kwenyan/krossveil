@@ -2823,10 +2823,16 @@ fn draw_popup(hwnd: HWND) {
     });
     let rows = procs.len();
     let (row_h, visible, scroll) = popup_metrics(ch, k, rows);
+    let p = APP.with(|c| match c.try_borrow() {
+        Ok(a) => theme_palette(pal_index(&a.cfg)),
+        Err(_) => cur_pal(),
+    });
     let mut c = Canvas::new(cw, ch);
-    c.bg_gradient((20.0, 23.0, 34.0), (15.0, 18.0, 27.0));
+    c.bg_gradient((p.bg_top.0 as f32, p.bg_top.1 as f32, p.bg_top.2 as f32),
+                  (p.bg_bot.0 as f32, p.bg_bot.1 as f32, p.bg_bot.2 as f32));
+    vgrad_rr(&mut c, RectF::new(0.0, 0.0, cw as f32, ch as f32), 0.0, p.card_top, p.card_bot, 0.97, 0.97);
     c.stroke_rr(RectF::new(0.5 * k, 0.5 * k, cw as f32 - 0.5 * k, ch as f32 - 0.5 * k), 14.0 * k, 1.0 * k,
-                (255, 255, 255), 0.10);
+                (255, 255, 255), 0.08);
     let y0 = POPUP_PAD * k;
     for vis in 0..visible {
         let i = scroll + vis;
@@ -2834,16 +2840,16 @@ fn draw_popup(hwnd: HWND) {
         let ry0 = y0 + vis as f32 * row_h;
         let r = RectF::new(POPUP_PAD * k, ry0, cw as f32 - POPUP_PAD * k, ry0 + row_h - 2.0 * k);
         let is_sel = i == sel; let is_hov = i as i32 == hover;
-        if is_sel { vgrad_rr(&mut c, r, 10.0 * k, (88, 132, 255), (146, 104, 255), 1.0, 1.0); }
-        else if is_hov { c.fill_rr(r, 10.0 * k, (255, 255, 255), 0.07); }
+        if is_sel { vgrad_rr(&mut c, r, 10.0 * k, p.accent1, p.accent2, 1.0, 1.0); }
+        else if is_hov { c.fill_rr(r, 10.0 * k, p.button_hover, 0.90); }
         if is_sel { draw_ring(&mut c, r.x0 + 20.0 * k, r.cy(), 4.5 * k, 2.0 * k, (255, 255, 255), 1.0); }
-        else { c.fill_circle(r.x0 + 20.0 * k, r.cy(), 2.2 * k, (140, 152, 172), 0.8); }
+        else { c.fill_circle(r.x0 + 20.0 * k, r.cy(), 2.2 * k, p.dim, 0.9); }
         let tx0 = r.x0 + 36.0 * k; let tx1 = r.x1 - 10.0 * k;
         if let Some(e) = procs.get(i) {
             draw_text(&mut c, RectF::new(tx0, r.y0 + 3.0 * k, tx1, r.y0 + 21.0 * k),
                       &format!("{}   PID {}", exe_name(e), e.pid), font(3), 0xFFFFFF, 1.0, DT_SINGLE | DT_ELLIPSIS);
             draw_text(&mut c, RectF::new(tx0, r.y0 + 20.0 * k, tx1, r.y1 - 2.0 * k), &e.title, font(1),
-                      0xFFFFFF, 1.0, DT_SINGLE | DT_ELLIPSIS);
+                      0xFFFFFF, 0.55, DT_SINGLE | DT_ELLIPSIS);
         }
     }
     if rows > visible {
@@ -2851,7 +2857,7 @@ fn draw_popup(hwnd: HWND) {
         let track = ch as f32 - 2.0 * y0;
         let th = track * visible as f32 / rows as f32;
         let ty = y0 + (track - th) * scroll as f32 / (rows - visible) as f32;
-        c.fill_rr(RectF::new(cw as f32 - 4.0 * k, ty, cw as f32 - 2.0 * k, ty + th), 1.0 * k, (160, 172, 194), 0.5);
+        c.fill_rr(RectF::new(cw as f32 - 4.0 * k, ty, cw as f32 - 2.0 * k, ty + th), 1.0 * k, p.dim, 0.5);
     }
     unsafe {
         let mut ps: PAINTSTRUCT = zeroed();
@@ -3008,6 +3014,12 @@ pub fn toggle_popup(owner: HWND) {
     let wh = want_h.ceil() as i32;
     UI.with(|u| { let mut s = u.borrow_mut(); s.popup_open = true; s.popup_hover = -1; });
     unsafe {
+        // rounded popup matching the card geometry of the main window
+        let round = (28.0 * k).round().max(2.0) as i32;
+        let rgn = CreateRoundRectRgn(0, 0, ww + 1, wh + 1, round, round);
+        if !rgn.is_null() { SetWindowRgn(popup, rgn, 1); }
+        let pref: i32 = 2;
+        DwmSetWindowAttribute(popup, 33, &pref as *const i32 as *const c_void, 4);
         SetWindowPos(popup, HWND_TOPMOST, pt.x, pt.y, ww, wh, SWP_SHOWWINDOW);
         InvalidateRect(popup, ptr::null(), 0);
     }
