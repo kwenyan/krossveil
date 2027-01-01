@@ -286,7 +286,40 @@ const IDC_PROC: i32 = 118;
 const IDC_BTN_REFRESH: i32 = 119;
 const VAL_OFFSET: i32 = 100;
 
-const STYLES: [&str; 6] = ["Крест", "Косой крест (X)", "Т-образный", "Без лучей", "Уголки", "Ромб"];
+const STYLES: [&str; 7] = ["Крест", "Косой крест (X)", "Т-образный", "Без лучей", "Уголки", "Ромб", "Свой"];
+
+// ---------- custom pixel crosshair ----------
+pub const PIX_N: usize = 15;
+pub const PIX_CELLS: usize = PIX_N * PIX_N;
+
+// Empty cell = 0, main colour = 1, white accent = 2.
+pub fn default_pixels() -> [u8; PIX_CELLS] {
+    let mut p = [0u8; PIX_CELLS];
+    let c = PIX_N / 2;
+    for d in 2..=6usize {
+        p[c * PIX_N + (c + d)] = 1;
+        p[c * PIX_N + (c - d)] = 1;
+        p[(c + d) * PIX_N + c] = 1;
+        p[(c - d) * PIX_N + c] = 1;
+    }
+    p[c * PIX_N + c] = 1;
+    p
+}
+
+pub fn pixels_to_string(p: &[u8; PIX_CELLS]) -> String {
+    p.iter().map(|&v| (b'0' + v.min(2)) as char).collect()
+}
+
+pub fn pixels_from_str(s: &str) -> Option<[u8; PIX_CELLS]> {
+    let b = s.as_bytes();
+    if b.len() != PIX_CELLS { return None; }
+    let mut p = [0u8; PIX_CELLS];
+    for i in 0..PIX_CELLS {
+        if !(b'0'..=b'2').contains(&b[i]) { return None; }
+        p[i] = b[i] - b'0';
+    }
+    Some(p)
+}
 
 static DPI: AtomicI32 = AtomicI32::new(96);
 static TASKBAR_MSG: AtomicU32 = AtomicU32::new(0);
@@ -315,6 +348,7 @@ struct Config {
     offset_y: i32,
     glow: i32,     // soft outer glow radius in pixels (0 = off)
     shadow: i32,   // drop shadow offset in pixels (0 = off)
+    pixel_data: [u8; PIX_CELLS], // custom pixel crosshair (15x15), 0 empty / 1 main / 2 accent
     visible: bool,
     cursor_monitor: bool,
     target_process: String,
@@ -334,6 +368,7 @@ impl Default for Config {
             style: 0, arm_len: 10, arm_len_v: 10, gap: 4, thickness: 2, dot: false, dot_radius: 3,
             circle: false, circle_radius: 30, rotation: 0, color: 0x00FF00, opacity: 100,
             outline: 1, offset_x: 0, offset_y: 0, glow: 0, shadow: 0,
+            pixel_data: default_pixels(),
             visible: true, cursor_monitor: false, target_process: String::new(),
             bg_image: String::new(), icon_image: String::new(), palette: 0, theme_color: DEFAULT_THEME,
             custom_colors: [EMPTY_CUST; 16],
@@ -343,7 +378,8 @@ impl Default for Config {
 }
 
 fn clamp_cfg(c: &mut Config) {
-    c.style = c.style.min(5);
+    c.style = c.style.min(6);
+    for v in c.pixel_data.iter_mut() { if *v > 2 { *v = 0; } }
     c.arm_len = c.arm_len.clamp(0, 150);
     c.arm_len_v = c.arm_len_v.clamp(0, 150);
     c.gap = c.gap.clamp(0, 100);
@@ -361,11 +397,11 @@ fn clamp_cfg(c: &mut Config) {
     c.theme_color &= 0xFFFFFF;
 }
 
-const CFG_KEYS: [&str; 27] = [
+const CFG_KEYS: [&str; 28] = [
     "style", "arm_len", "gap", "thickness", "dot", "dot_radius", "circle", "circle_radius",
     "rotation", "color", "opacity", "outline", "visible", "cursor_monitor", "target_process",
     "bg_image", "icon_image", "theme_color", "custom_colors", "autostart", "start_minimized", "lang",
-    "arm_len_v", "offset_x", "offset_y", "glow", "shadow",
+    "arm_len_v", "offset_x", "offset_y", "glow", "shadow", "pixel_data",
 ];
 
 // Sentinel for an empty slot in the user's saved colour cells (colours are 24-bit).
@@ -401,6 +437,7 @@ fn load_config(path: &Path) -> Config {
                     "offset_y" => c.offset_y = v.parse().unwrap_or(c.offset_y),
                     "glow" => c.glow = v.parse().unwrap_or(c.glow),
                     "shadow" => c.shadow = v.parse().unwrap_or(c.shadow),
+                    "pixel_data" => { if let Some(p) = pixels_from_str(v) { c.pixel_data = p; } }
                     "gap" => c.gap = v.parse().unwrap_or(c.gap),
                     "thickness" => c.thickness = v.parse().unwrap_or(c.thickness),
                     "dot" => c.dot = b,
@@ -458,7 +495,7 @@ fn save_config(app: &App) {
         c.bg_image.clone(), c.icon_image.clone(), format!("0x{:06X}", c.theme_color), cust.join(","),
         format!("{}", c.autostart as i32), format!("{}", c.start_minimized as i32), c.lang.clone(),
         format!("{}", c.arm_len_v), format!("{}", c.offset_x), format!("{}", c.offset_y),
-        format!("{}", c.glow), format!("{}", c.shadow),
+        format!("{}", c.glow), format!("{}", c.shadow), pixels_to_string(&c.pixel_data),
     ];
     let mut text = String::new();
     for i in 0..CFG_KEYS.len() {
@@ -481,6 +518,7 @@ pub struct Preset {
     pub dot: bool, pub dot_radius: i32, pub circle: bool, pub circle_radius: i32,
     pub rotation: i32, pub color: u32, pub opacity: i32, pub outline: i32,
     pub offset_x: i32, pub offset_y: i32, pub glow: i32, pub shadow: i32,
+    pub pixel_data: [u8; PIX_CELLS],
 }
 impl Preset {
     fn from_cfg(name: &str, c: &Config) -> Preset {
@@ -488,7 +526,8 @@ impl Preset {
                  gap: c.gap, thickness: c.thickness, dot: c.dot, dot_radius: c.dot_radius,
                  circle: c.circle, circle_radius: c.circle_radius, rotation: c.rotation,
                  color: c.color, opacity: c.opacity, outline: c.outline,
-                 offset_x: c.offset_x, offset_y: c.offset_y, glow: c.glow, shadow: c.shadow }
+                 offset_x: c.offset_x, offset_y: c.offset_y, glow: c.glow, shadow: c.shadow,
+                 pixel_data: c.pixel_data }
     }
     fn apply_to(&self, c: &mut Config) {
         c.style = self.style; c.arm_len = self.arm_len; c.arm_len_v = self.arm_len_v; c.gap = self.gap;
@@ -496,6 +535,7 @@ impl Preset {
         c.circle = self.circle; c.circle_radius = self.circle_radius; c.rotation = self.rotation;
         c.color = self.color; c.opacity = self.opacity; c.outline = self.outline;
         c.offset_x = self.offset_x; c.offset_y = self.offset_y; c.glow = self.glow; c.shadow = self.shadow;
+        c.pixel_data = self.pixel_data;
     }
 }
 
@@ -523,7 +563,7 @@ fn load_presets() -> Vec<Preset> {
         let color = u32::from_str_radix(hex, 16).map(|x| x & 0xFFFFFF).unwrap_or(0x00FF00);
         let arm_len = num(2, 10);
         out.push(Preset {
-            name, style: num(1, 0).clamp(0, 5) as usize, arm_len, gap: num(3, 4),
+            name, style: num(1, 0).clamp(0, 6) as usize, arm_len, gap: num(3, 4),
             arm_len_v: if f.len() > 13 { num(13, arm_len) } else { arm_len },
             thickness: num(4, 2), dot: flag(5), dot_radius: num(6, 3), circle: flag(7),
             circle_radius: num(8, 30), rotation: num(9, 0), color, opacity: num(11, 100),
@@ -532,6 +572,7 @@ fn load_presets() -> Vec<Preset> {
             offset_y: if f.len() > 15 { num(15, 0) } else { 0 },
             glow: if f.len() > 16 { num(16, 0) } else { 0 },
             shadow: if f.len() > 17 { num(17, 0) } else { 0 },
+            pixel_data: if f.len() > 18 { pixels_from_str(f[18].trim()).unwrap_or_else(default_pixels) } else { default_pixels() },
         });
     }
     out
@@ -540,11 +581,11 @@ fn load_presets() -> Vec<Preset> {
 fn save_presets(list: &[Preset]) {
     let mut text = String::new();
     for p in list {
-        text.push_str(&format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|0x{:06X}|{}|{}|{}|{}|{}|{}|{}\n",
+        text.push_str(&format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|0x{:06X}|{}|{}|{}|{}|{}|{}|{}|{}\n",
             clean_preset_name(&p.name), p.style, p.arm_len, p.gap, p.thickness,
             p.dot as i32, p.dot_radius, p.circle as i32, p.circle_radius, p.rotation,
             p.color & 0xFFFFFF, p.opacity, p.outline,
-            p.arm_len_v, p.offset_x, p.offset_y, p.glow, p.shadow));
+            p.arm_len_v, p.offset_x, p.offset_y, p.glow, p.shadow, pixels_to_string(&p.pixel_data)));
     }
     let path = presets_path();
     if let Some(dir) = path.parent() { let _ = fs::create_dir_all(dir); }
@@ -663,18 +704,19 @@ fn render_crosshair(cfg: &Config) -> (i32, Vec<u32>) { render_crosshair_ex(cfg, 
 
 // zf > 1 renders the same crosshair magnified by an integer factor (for the on-screen preview).
 fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
-    // style: 0 cross, 1 diagonal cross (X), 2 T-shape, 3 no arms, 4 corner brackets, 5 diamond
-    let style = cfg.style.min(5) as i32;
+    // style: 0 cross, 1 diagonal cross (X), 2 T-shape, 3 no arms, 4 corner brackets, 5 diamond, 6 custom pixels
+    let style = cfg.style.min(6) as i32;
+    let pixel_mode = style == 6;
     let has_arm_x = cfg.arm_len > 0;
     let has_arm_y = cfg.arm_len_v > 0;
     let arms_on = (style <= 2) && (has_arm_x || has_arm_y);
     let corners_on = (style == 4) && (has_arm_x || has_arm_y);
     let diamond_on = (style == 5) && (has_arm_x || has_arm_y);
-    let dot_on = cfg.dot && cfg.dot_radius > 0;
-    let circle_on = cfg.circle && cfg.circle_radius > 0;
+    let dot_on = !pixel_mode && cfg.dot && cfg.dot_radius > 0;
+    let circle_on = !pixel_mode && cfg.circle && cfg.circle_radius > 0;
     let t = cfg.thickness.max(1) as f32 * zf;
     let ht = t * 0.5;
-    let outline = cfg.outline.clamp(0, 6) as f32 * zf;
+    let outline = if pixel_mode { 0.0 } else { cfg.outline.clamp(0, 6) as f32 * zf };
     let op = cfg.opacity.clamp(10, 100) as f32 / 100.0;
     let arm_x = cfg.arm_len.max(0) as f32 * zf;
     let arm_y = cfg.arm_len_v.max(0) as f32 * zf;
@@ -690,6 +732,8 @@ fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
     let cr = ((cfg.color >> 16) & 0xFF) as f32;
     let cg = ((cfg.color >> 8) & 0xFF) as f32;
     let cb = (cfg.color & 0xFF) as f32;
+    let cell = t;
+    let half_cells = PIX_N as f32 * 0.5;
 
     let mut ext0 = 0.0f32;
     if arms_on {
@@ -701,16 +745,43 @@ fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
     if diamond_on {
         ext0 = ext0.max(gap + arm_x).max(gap + arm_y);
     }
+    if pixel_mode {
+        // the grid always keeps the same size, so the preview does not jump when painting
+        ext0 = half_cells * cell;
+    }
     if circle_on { ext0 = ext0.max(circ_r + ht); }
     if dot_on { ext0 = ext0.max(dot_r); }
-    let ext = ext0 + ht + outline + glow + shadow + 2.0 + offx.abs().max(offy.abs());
+    let ext = ext0 + (if pixel_mode { 0.0 } else { ht }) + outline + glow + shadow + 2.0 + offx.abs().max(offy.abs());
     let ext_i = (ext.ceil() as i32).clamp(8, 760);
     let size = ext_i * 2;
     let half = size as f32 * 0.5;
 
+    // Which body colour the last shape_sd() call hit: 1 = main colour, 2 = white accent (pixel mode).
+    let cur_tone = std::cell::Cell::<u8>::new(1);
+
     // Signed distance to the reticle at shape-space coordinates (origin = reticle centre).
     let shape_sd = |sx: f32, sy: f32| -> f32 {
         let mut sd = f32::INFINITY;
+        let mut tone = 1u8;
+        if pixel_mode {
+            if sx > -half_cells * cell && sx < half_cells * cell
+                && sy > -half_cells * cell && sy < half_cells * cell {
+                let qx = (sx / cell + half_cells).floor() as i32;
+                let qy = (sy / cell + half_cells).floor() as i32;
+                if qx >= 0 && qy >= 0 && (qx as usize) < PIX_N && (qy as usize) < PIX_N {
+                    let v = cfg.pixel_data[qy as usize * PIX_N + qx as usize];
+                    if v != 0 {
+                        tone = v;
+                        let ccx = (qx as f32 + 0.5 - half_cells) * cell;
+                        let ccy = (qy as f32 + 0.5 - half_cells) * cell;
+                        sd = sd_box(sx, sy, ccx, ccy, cell * 0.5, cell * 0.5);
+                    }
+                }
+            }
+            cur_tone.set(tone);
+            return sd;
+        }
+        cur_tone.set(1);
         let rotate = arms_on || corners_on || diamond_on;
         let (rx, ry) = if rotate {
             (sx * cos_a + sy * sin_a, -sx * sin_a + sy * cos_a)
@@ -772,7 +843,9 @@ fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
             let px = x as f32 + 0.5 - half - offx;
             let py = y as f32 + 0.5 - half - offy;
             let sd = shape_sd(px, py);
+            let tone = cur_tone.get();
             if !sd.is_finite() || sd > cut + shadow * 2.0 { continue; }
+            let (br, bg, bb) = if tone == 2 { (255.0, 255.0, 255.0) } else { (cr, cg, cb) };
             let mut pr = 0.0f32; let mut pg = 0.0f32; let mut pb = 0.0f32; let mut pa = 0.0f32;
 
             // 1) drop shadow (black silhouette shifted down-right)
@@ -783,8 +856,10 @@ fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
                     let a = cov * op * 0.55;
                     if a > 0.0 { pa = a; } // black: premultiplied colour stays 0
                 }
+                // restore the tone of the unshifted sample for the layers below
+                cur_tone.set(tone);
             }
-            // 2) soft outer glow in the crosshair colour
+            // 2) soft outer glow in the main crosshair colour
             if glow > 0.0 {
                 let d = sd - outline;
                 if d < glow {
@@ -799,7 +874,7 @@ fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
                     }
                 }
             }
-            // 3) black outline around the shape
+            // 3) black outline around the shape (classic shapes only)
             if outline > 0.0 {
                 let cov = (0.5 - (sd - outline)).clamp(0.0, 1.0);
                 let a = cov * op;
@@ -809,14 +884,14 @@ fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
                     pa = a + pa * inv;
                 }
             }
-            // 4) crosshair body in the chosen colour
+            // 4) crosshair body (for pixel art: main colour for 1, white for 2)
             let cov = (0.5 - sd).clamp(0.0, 1.0);
             if cov > 0.0 {
                 let a = cov * op;
                 let inv = 1.0 - a;
-                pr = cr * a + pr * inv;
-                pg = cg * a + pg * inv;
-                pb = cb * a + pb * inv;
+                pr = br * a + pr * inv;
+                pg = bg * a + pg * inv;
+                pb = bb * a + pb * inv;
                 pa = a + pa * inv;
             }
             if pa <= 0.001 { continue; }

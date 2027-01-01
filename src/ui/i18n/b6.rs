@@ -106,6 +106,17 @@ pub static NL: &[(&str, &str)] = &[
     ("Тень", "Schaduw"),
     ("Цвет", "Kleur"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "Verschuiving verplaatst het richtkruis vanaf het midden; gloed en schaduw geven diepte"),
+    ("Свой", "Eigen"),
+    ("Пиксели", "Pixels"),
+    ("Кисть", "Pen"),
+    ("Белый", "Wit"),
+    ("Ластик", "Gum"),
+    ("Зеркало X", "Spiegel X"),
+    ("Кликните или проведите мышью", "Klik of sleep om te tekenen"),
+    ("Кисть — цвет, Белый — акцент", "Pen: kleur, Wit: accent"),
+    ("ШАБЛОНЫ", "SJABLONEN"),
+    ("Размер клетки", "Celgrootte"),
+    ("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам", "In de modus Eigen staan punt en cirkel uit — teken het vizier cel voor cel"),
 ];
 
 pub static VI: &[(&str, &str)] = &[
@@ -216,4 +227,15 @@ pub static VI: &[(&str, &str)] = &[
     ("Тень", "Đổ bóng"),
     ("Цвет", "Màu"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "Độ lệch dịch chuyển tâm ngắm khỏi chính giữa; phát sáng và đổ bóng tạo chiều sâu"),
+    ("Свой", "Tự tạo"),
+    ("Пиксели", "Pixel"),
+    ("Кисть", "Bút"),
+    ("Белый", "Trắng"),
+    ("Ластик", "Tẩy"),
+    ("Зеркало X", "Lật X"),
+    ("Кликните или проведите мышью", "Nhấn hoặc kéo để vẽ"),
+    ("Кисть — цвет, Белый — акцент", "Bút: màu, Trắng: nhấn"),
+    ("ШАБЛОНЫ", "MẪU"),
+    ("Размер клетки", "Kích thước ô"),
+    ("В режиме «Свой» точка và круг отключены — рисуйте прицел по клеткам", "Ở chế độ Tùy chỉnh, chấm và vòng tròn bị tắt — hãy vẽ tâm ngắm theo từng ô"),
 ];

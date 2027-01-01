@@ -106,6 +106,17 @@ pub static KO: &[(&str, &str)] = &[
     ("Тень", "그림자"),
     ("Цвет", "색상"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "오프셋은 조준점을 중앙에서 이동하고, 발광과 그림자는 입체감을 더합니다"),
+    ("Свой", "커스텀"),
+    ("Пиксели", "픽셀"),
+    ("Кисть", "펜"),
+    ("Белый", "흰색"),
+    ("Ластик", "지우개"),
+    ("Зеркало X", "좌우 대칭"),
+    ("Кликните или проведите мышью", "클릭하거나 드래그하여 그리기"),
+    ("Кисть — цвет, Белый — акцент", "펜: 색, 흰색: 포인트"),
+    ("ШАБЛОНЫ", "템플릿"),
+    ("Размер клетки", "셀 크기"),
+    ("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам", "사용자 지정 모드에서는 점과 원이 꺼집니다 — 칸별로 조준선을 그리세요"),
 ];
 
 pub static IT: &[(&str, &str)] = &[
@@ -216,6 +227,17 @@ pub static IT: &[(&str, &str)] = &[
     ("Тень", "Ombra"),
     ("Цвет", "Colore"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "Lo spostamento sposta il mirino rispetto al centro; bagliore e ombra aggiungono profondità"),
+    ("Свой", "Proprio"),
+    ("Пиксели", "Pixel"),
+    ("Кисть", "Penna"),
+    ("Белый", "Bianco"),
+    ("Ластик", "Gomma"),
+    ("Зеркало X", "Specchio X"),
+    ("Кликните или проведите мышью", "Fai clic o trascina per disegnare"),
+    ("Кисть — цвет, Белый — акцент", "Penna: colore, Bianco: accento"),
+    ("ШАБЛОНЫ", "MODELLI"),
+    ("Размер клетки", "Dimensione cella"),
+    ("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам", "In modalità Personalizzato punto e cerchio sono disattivati: disegna il mirino cella per cella"),
 ];
 
 pub static TR: &[(&str, &str)] = &[
@@ -326,4 +348,15 @@ pub static TR: &[(&str, &str)] = &[
     ("Тень", "Gölge"),
     ("Цвет", "Renk"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "Kayma nişangahı merkezden kaydırır; parlama ve gölge derinlik katar"),
+    ("Свой", "Özel"),
+    ("Пиксели", "Pikseller"),
+    ("Кисть", "Kalem"),
+    ("Белый", "Beyaz"),
+    ("Ластик", "Silgi"),
+    ("Зеркало X", "X Aynası"),
+    ("Кликните или проведите мышью", "Boyamak için tıklayın veya sürükleyin"),
+    ("Кисть — цвет, Белый — акцент", "Kalem: renk, Beyaz: vurgu"),
+    ("ШАБЛОНЫ", "ŞABLONLAR"),
+    ("Размер клетки", "Hücre boyutu"),
+    ("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам", "Özel modda nokta ve daire kapalıdır — nişangahı hücre hücre çizin"),
 ];

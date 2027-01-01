@@ -100,14 +100,17 @@ const WIN_DIALOG_COLORS: [u32; 48] = [
 ];
 // Crosshair colour presets in the bottom row of the main tab.
 const PRESETS: [u32; 6] = [0x00FF6A, 0x35C8FF, 0xFFFFFF, 0xFFD23F, 0xFF5C7A, 0xB47CFF];
-const SEG_LABELS: [&str; 6] = ["Крест", "X", "Т-образный", "Без лучей", "Уголки", "Ромб"];
+const SEG_LABELS: [&str; 7] = ["Крест", "X", "T", "Без лучей", "Уголки", "Ромб", "Свой"];
+const PIX_TOOL_LABELS: [&str; 4] = ["Кисть", "Белый", "Ластик", "Поворот"];
+const PIX_TPL_LABELS: [&str; 6] = ["Крест", "X", "T", "Круг", "Ромб", "Уголки"];
 const SLIDER_LABELS: [&str; 13] = [
     "Длина лучей X", "Длина лучей Y", "Зазор", "Толщина", "Поворот",
     "Радиус точки", "Радиус круга", "Прозрачность", "Обводка",
     "Смещение X", "Смещение Y", "Свечение", "Тень",
 ];
 const TOGGLE_LABELS: [&str; 3] = ["Точка в центре", "Круг", "Прицел виден"];
-const MAIN_PAGE_LABELS: [&str; 2] = ["Форма", "Эффекты"];
+const MAIN_PAGE_LABELS: [&str; 3] = ["Форма", "Эффекты", "Пиксели"];
+const PIX_SLIDER_IDX: [usize; 2] = [3, 4];
 const TAB_LABELS: [&str; 4] = ["Прицел", "Оформление", "Пресеты", "Настройки"];
 const PRESET_VISIBLE: usize = 8;
 const DISCORD_HANDLE: &str = "kwenyan";
@@ -217,7 +220,8 @@ fn cur_pal() -> Palette { theme_palette(PAL_IDX.with(|c| c.get())) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
     None, Close, Minimize, Refresh, ProcField, Segment(usize), Slider(usize), Toggle(usize),
-    MainPage(usize), Reset, Preset(usize), Custom, Tab(usize), PickBg, ClearBg, PickIcon, ClearIcon, ResetLook, MakeShortcut,
+    MainPage(usize), PixTool(usize), PixCell(usize), PixTpl(usize), PixMirror, PixColor,
+    Reset, Preset(usize), Custom, Tab(usize), PickBg, ClearBg, PickIcon, ClearIcon, ResetLook, MakeShortcut,
     Palette(usize), ThemePick(i16), Preview, PresetInput, PresetSave, PresetApply(usize), PresetDelete(usize),
     Autostart, StartMinimized, CopyDiscord, Lang(usize), Donate,
 }
@@ -248,6 +252,10 @@ struct UiState {
     popup_open: bool,
     tab: usize,
     main_page: usize,
+    pix_tool: usize,   // 0 brush (main colour), 1 accent (white), 2 eraser
+    pix_drag: u8,      // 0 none, 1 painting, 2 erasing
+    pix_mirror: bool,  // mirror strokes horizontally
+    pix_last: (i32, i32),
     bg_cache: Option<BgCache>,
     bg_thumb: Option<ImgCache>,
     icon_thumb: Option<ImgCache>,
@@ -267,7 +275,8 @@ thread_local! {
     static UI: RefCell<UiState> = RefCell::new(UiState {
         fonts: None, hover: Hit::None, drag: None, procs: Vec::new(),
         popup: ptr::null_mut(), popup_hover: -1, popup_scroll: 0, popup_open: false,
-        tab: 0, main_page: 0, bg_cache: None, bg_thumb: None, icon_thumb: None,
+        tab: 0, main_page: 0, pix_tool: 0, pix_drag: 0, pix_mirror: false, pix_last: (-1, -1),
+        bg_cache: None, bg_thumb: None, icon_thumb: None,
         preset_name: String::new(), preset_focus: false, preset_scroll: 0, discord_copied: false,
         tab_anim: [0.0; 4], anim_last: None, content_cache: None, rail_bg: None,
         picker_open: false, pick_modal: picker::PickState::new(), pick_theme: picker::PickState::new(),
@@ -507,8 +516,10 @@ struct Layout {
     card1: RectF, field: RectF, refresh: RectF, preview_btn: RectF,
     p_field: RectF, p_save: RectF,
     s_auto: RectF, s_min: RectF, s_copy: RectF, s_langs: [RectF; 18], s_donate: RectF,
-    card2: RectF, seg: RectF, page_tabs: [RectF; 2], slider_y: [f32; 13], slider_x: (f32, f32), value_x1: f32,
+    card2: RectF, seg: RectF, page_tabs: [RectF; 3], slider_y: [f32; 13], slider_x: (f32, f32), value_x1: f32,
     card3: RectF, toggle: [RectF; 3], reset: RectF, color_row: RectF,
+    pix_grid: RectF, pix_tools: [RectF; 4], pix_tpl: [RectF; 6], pix_mirror: RectF, pix_color: RectF,
+    pix_slider_y: [f32; 2],
     c_card1: RectF, c_bg_prev: RectF, c_pick_bg: RectF, c_clear_bg: RectF,
     c_card2: RectF, c_icon_prev: RectF, c_pick_icon: RectF, c_clear_icon: RectF,
     c_reset_look: RectF, c_shortcut: RectF, c_card3: RectF,
@@ -543,10 +554,18 @@ impl Layout {
             tabbar: r(24.0, 62.0, 536.0, 100.0), tabs,
             card1: r(24.0, 66.0 + dy, 536.0, 168.0 + dy), field: r(42.0, 108.0 + dy, 416.0, 154.0 + dy),
             refresh: r(426.0, 108.0 + dy, 518.0, 154.0 + dy),
-            // control strip above the geometry card: two sub-pages + reset
-            page_tabs: [r(42.0, 266.0, 190.0, 302.0), r(194.0, 266.0, 342.0, 302.0)],
-            // "ПРЕДПРОСМОТР" button inside the preview box (pv = 42..170 x 406..734)
-            preview_btn: r(50.0, 696.0, 162.0, 726.0),
+            // control strip above the geometry card: three sub-pages + reset
+            page_tabs: [r(42.0, 266.0, 148.0, 302.0), r(154.0, 266.0, 260.0, 302.0), r(266.0, 266.0, 372.0, 302.0)],
+            pix_grid: r(42.0, 316.0, 312.0, 586.0),
+            pix_tools: [r(326.0, 316.0, 419.0, 348.0), r(425.0, 316.0, 518.0, 348.0),
+                        r(326.0, 354.0, 419.0, 386.0), r(425.0, 354.0, 518.0, 386.0)],
+            pix_mirror: r(326.0, 396.0, 518.0, 430.0),
+            pix_tpl: [r(326.0, 510.0, 386.0, 538.0), r(392.0, 510.0, 452.0, 538.0), r(458.0, 510.0, 518.0, 538.0),
+                      r(326.0, 544.0, 386.0, 572.0), r(392.0, 544.0, 452.0, 572.0), r(458.0, 544.0, 518.0, 572.0)],
+            pix_color: r(326.0, 578.0, 518.0, 608.0),
+            pix_slider_y: [640.0 * k, 706.0 * k],
+            // "ПРЕДПРОСМОТР" button inside the preview box (pv = 42..170 x 360..628)
+            preview_btn: r(50.0, 590.0, 162.0, 620.0),
             p_field: r(42.0, 158.0, 388.0, 204.0), p_save: r(398.0, 158.0, 518.0, 204.0),
             s_auto: r(42.0, 166.0, 518.0, 218.0), s_min: r(42.0, 320.0, 518.0, 372.0),
             s_copy: r(396.0, 468.0, 518.0, 514.0),
@@ -554,7 +573,7 @@ impl Layout {
             card2: r(24.0, 224.0, 536.0, 756.0), seg: r(42.0, 310.0, 518.0, 352.0),
             slider_y, slider_x: (196.0 * k, 462.0 * k), value_x1: 516.0 * k,
             card3: r(24.0, 768.0, 536.0, 884.0), toggle,
-            reset: r(366.0, 266.0, 518.0, 302.0),
+            reset: r(378.0, 266.0, 518.0, 302.0),
             color_row: r(42.0, 634.0, 518.0, 678.0),
             c_card1: r(24.0, 110.0, 536.0, 372.0), c_bg_prev: r(42.0, 154.0, 518.0, 300.0),
             c_pick_bg: r(42.0, 322.0, 282.0, 360.0), c_clear_bg: r(296.0, 322.0, 518.0, 360.0),
@@ -608,16 +627,16 @@ impl Layout {
     }
     fn hit(&self, x: f32, y: f32, page: usize) -> Hit {
         if let Some(h) = self.hit_chrome(x, y) { return h; }
-        if self.preview_btn.contains(x, y) { return Hit::Preview; }
+        if page != 2 && self.preview_btn.contains(x, y) { return Hit::Preview; }
         if self.field.contains(x, y) { return Hit::ProcField; }
         if self.refresh.contains(x, y) { return Hit::Refresh; }
-        for i in 0..2 { if self.page_tabs[i].contains(x, y) { return Hit::MainPage(i); } }
+        for i in 0..3 { if self.page_tabs[i].contains(x, y) { return Hit::MainPage(i); } }
         if self.reset.contains(x, y) { return Hit::Reset; }
         if page == 0 {
             let seg = self.seg.inset(4.0 * self.k);
             if seg.contains(x, y) {
-                let idx = ((x - seg.x0) / seg.w() * 6.0) as usize;
-                return Hit::Segment(idx.min(5));
+                let idx = ((x - seg.x0) / seg.w() * 7.0) as usize;
+                return Hit::Segment(idx.min(6));
             }
             let pad = 12.0 * self.k; let hy = 15.0 * self.k;
             for i in 0..7 {
@@ -625,14 +644,34 @@ impl Layout {
                     && y >= self.slider_y[i] - hy && y <= self.slider_y[i] + hy { return Hit::Slider(i); }
             }
             if self.color_row.contains(x, y) { return Hit::Custom; }
-        } else {
+        } else if page == 1 {
             let pad = 12.0 * self.k; let hy = 15.0 * self.k;
             for j in 0..6 {
                 let i = 7 + j;
                 if x >= self.slider_x.0 - pad && x <= self.slider_x.1 + pad
                     && y >= self.slider_y[i] - hy && y <= self.slider_y[i] + hy { return Hit::Slider(i); }
             }
+        } else {
+            if self.pix_grid.contains(x, y) {
+                let cell = (self.pix_grid.w()) / crate::PIX_N as f32;
+                let col = ((x - self.pix_grid.x0) / cell).floor() as i32;
+                let row = ((y - self.pix_grid.y0) / cell).floor() as i32;
+                if col >= 0 && row >= 0 && col < crate::PIX_N as i32 && row < crate::PIX_N as i32 {
+                    return Hit::PixCell(row as usize * crate::PIX_N + col as usize);
+                }
+            }
+            for i in 0..4 { if self.pix_tools[i].contains(x, y) { return Hit::PixTool(i); } }
+            if self.pix_mirror.contains(x, y) { return Hit::PixMirror; }
+            if self.pix_color.contains(x, y) { return Hit::PixColor; }
+            for i in 0..6 { if self.pix_tpl[i].contains(x, y) { return Hit::PixTpl(i); } }
+            let pad = 12.0 * self.k; let hy = 15.0 * self.k;
+            for j in 0..2 {
+                if x >= self.slider_x.0 - pad && x <= self.slider_x.1 + pad
+                    && y >= self.pix_slider_y[j] - hy && y <= self.pix_slider_y[j] + hy { return Hit::Slider(PIX_SLIDER_IDX[j]); }
+            }
         }
+        // the bottom toggle card is shared by all pages; on the Pixels page only visibility matters there,
+        // but keeping all three toggles clickable is harmless and consistent with the other pages
         for i in 0..3 { if self.toggle[i].contains(x, y) { return Hit::Toggle(i); } }
         Hit::None
     }
@@ -735,11 +774,143 @@ fn slider_from_x(l: &Layout, i: usize, x: f32) -> i32 {
 
 fn set_style(i: usize) {
     APP.with(|c| if let Ok(mut a) = c.try_borrow_mut() {
-        a.cfg.style = i % 6;
+        a.cfg.style = i % 7;
         save_config(&a);
         update_overlay(&mut a);
     });
     invalidate_settings();
+}
+
+// ---------- pixel-art crosshair editor helpers ----------
+fn pixel_template(kind: usize) -> [u8; crate::PIX_CELLS] {
+    use crate::PIX_N;
+    let mut p = [0u8; crate::PIX_CELLS];
+    let c = (PIX_N / 2) as i32;
+    let mut set = |x: i32, y: i32, v: u8| {
+        if x >= 0 && y >= 0 && (x as usize) < PIX_N && (y as usize) < PIX_N {
+            p[y as usize * PIX_N + x as usize] = v;
+        }
+    };
+    match kind {
+        0 => { // classic cross
+            for d in 2..=6 { set(c + d, c, 1); set(c - d, c, 1); set(c, c + d, 1); set(c, c - d, 1); }
+            set(c, c, 2);
+        }
+        1 => { // diagonal X
+            for d in 2..=6 {
+                set(c + d, c + d, 1); set(c + d, c - d, 1);
+                set(c - d, c + d, 1); set(c - d, c - d, 1);
+            }
+            set(c, c, 2);
+        }
+        2 => { // T-shape
+            for d in 0..=6 { set(c - d, c - 6, 1); set(c + d, c - 6, 1); }
+            for d in 1..=6 { set(c, c - 6 + d, 1); }
+        }
+        3 => { // circle outline
+            for y in 0..PIX_N as i32 {
+                for x in 0..PIX_N as i32 {
+                    let dx = (x - c) as f32; let dy = (y - c) as f32;
+                    if ((dx * dx + dy * dy).sqrt() - 5.2).abs() < 0.55 { set(x, y, 1); }
+                }
+            }
+        }
+        4 => { // diamond outline
+            for y in 0..PIX_N as i32 {
+                for x in 0..PIX_N as i32 {
+                    if (x - c).abs() + (y - c).abs() == 5 { set(x, y, 1); }
+                }
+            }
+        }
+        _ => { // corner brackets
+            for d in 2..=6 {
+                set(c + d, c + 6, 1); set(c - d, c + 6, 1);
+                set(c + d, c - 6, 1); set(c - d, c - 6, 1);
+                set(c + 6, c + d, 1); set(c - 6, c + d, 1);
+                set(c + 6, c - d, 1); set(c - 6, c - d, 1);
+            }
+        }
+    }
+    p
+}
+
+fn pixel_apply(f: impl FnOnce(&mut [u8; crate::PIX_CELLS])) {
+    APP.with(|c| if let Ok(mut a) = c.try_borrow_mut() {
+        f(&mut a.cfg.pixel_data);
+        if a.cfg.style != 6 { a.cfg.style = 6; }
+        save_config(&a);
+        update_overlay(&mut a);
+    });
+    invalidate_settings();
+}
+
+fn pixel_set_cell(col: i32, row: i32, val: u8) {
+    use crate::PIX_N;
+    let n = PIX_N as i32;
+    if col < 0 || row < 0 || col >= n || row >= n { return; }
+    let idx = row as usize * PIX_N + col as usize;
+    let mut changed = false;
+    APP.with(|c| if let Ok(mut a) = c.try_borrow_mut() {
+        if a.cfg.style != 6 {
+            a.cfg.style = 6;
+            changed = true;
+        }
+        if a.cfg.pixel_data[idx] != val {
+            a.cfg.pixel_data[idx] = val;
+            changed = true;
+        }
+        if changed {
+            schedule_save(&a);
+            update_overlay(&mut a);
+        }
+    });
+    if changed { invalidate_settings(); }
+}
+
+fn pixel_paint(col: i32, row: i32, val: u8) {
+    use crate::PIX_N;
+    let mirror = UI.with(|u| u.borrow().pix_mirror);
+    pixel_set_cell(col, row, val);
+    if mirror {
+        let n = PIX_N as i32;
+        pixel_set_cell(n - 1 - col, row, val);
+    }
+}
+
+// Paints every cell along the segment between two grid cells so fast strokes leave no gaps.
+fn pixel_paint_line(c0: i32, r0: i32, c1: i32, r1: i32, val: u8) {
+    if c0 < 0 || r0 < 0 { pixel_paint(c1, r1, val); return; }
+    let steps = (c1 - c0).abs().max((r1 - r0).abs());
+    if steps <= 0 { pixel_paint(c1, r1, val); return; }
+    for i in 1..=steps {
+        let t = i as f32 / steps as f32;
+        let c = c0 + ((c1 - c0) as f32 * t).round() as i32;
+        let r = r0 + ((r1 - r0) as f32 * t).round() as i32;
+        pixel_paint(c, r, val);
+    }
+}
+
+fn pixel_grid_cell(l: &Layout, x: f32, y: f32) -> (i32, i32) {
+    let cell = l.pix_grid.w() / crate::PIX_N as f32;
+    (((x - l.pix_grid.x0) / cell).floor() as i32, ((y - l.pix_grid.y0) / cell).floor() as i32)
+}
+
+fn pixel_rotate() {
+    use crate::PIX_N;
+    pixel_apply(|p| {
+        let old = *p;
+        for r in 0..PIX_N {
+            for c in 0..PIX_N {
+                p[r * PIX_N + c] = old[(PIX_N - 1 - c) * PIX_N + r];
+            }
+        }
+    });
+}
+
+fn pixel_apply_template(kind: usize) {
+    if kind >= 6 { return; }
+    let tpl = pixel_template(kind);
+    pixel_apply(|p| { *p = tpl; });
 }
 
 fn toggle_field(i: usize) {
@@ -1175,16 +1346,16 @@ fn draw_button(c: &mut Canvas, r: RectF, label: &str, hover: bool, k: f32) {
     draw_text(c, r.inset(5.0 * k), label, font(3), 0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER | DT_ELLIPSIS);
 }
 
-fn draw_slider(c: &mut Canvas, l: &Layout, i: usize, val: i32, accent: (u8, u8, u8), hovered: bool) {
+fn draw_slider_at(c: &mut Canvas, l: &Layout, y: f32, i: usize, val: i32, accent: (u8, u8, u8),
+                  hovered: bool, label: &'static str) {
     let p = cur_pal();
     let k = l.k;
     let (min, max) = slider_range(i);
     let t = ((val - min) as f32 / (max - min) as f32).clamp(0.0, 1.0);
-    let y = l.slider_y[i];
     let th = 6.0 * k;
-    let tr = RectF::new(l.slider_x.0, y - th * 0.5, l.slider_x.1, y + th * 0.5);
-    c.fill_rr(tr, th * 0.5, p.panel, 1.0);
-    c.stroke_rr(tr, th * 0.5, 1.0 * k, (255, 255, 255), 0.06);
+    let track = RectF::new(l.slider_x.0, y - th * 0.5, l.slider_x.1, y + th * 0.5);
+    c.fill_rr(track, th * 0.5, p.panel, 1.0);
+    c.stroke_rr(track, th * 0.5, 1.0 * k, (255, 255, 255), 0.06);
     let fx = (l.slider_x.0 + (l.slider_x.1 - l.slider_x.0) * t).max(l.slider_x.0 + th);
     let fill = RectF::new(l.slider_x.0, y - th * 0.5, fx, y + th * 0.5);
     vgrad_rr(c, fill, th * 0.5, p.accent1, p.accent2, 1.0, 1.0);
@@ -1193,10 +1364,14 @@ fn draw_slider(c: &mut Canvas, l: &Layout, i: usize, val: i32, accent: (u8, u8, 
     c.fill_circle(fx, y, kr, p.panel, 1.0);
     c.stroke_circle(fx, y, kr - 1.0 * k, 2.0 * k, accent, 1.0);
     c.fill_circle(fx, y, if hovered { 3.2 * k } else { 2.6 * k }, (255, 255, 255), 1.0);
-    let lab = RectF::new(l.slider_x.0, y - 25.0 * k, l.slider_x.0 + 160.0 * k, y - 7.0 * k);
-    draw_text(c, lab, i18n::tr(SLIDER_LABELS[i]), font(2), 0xFFFFFF, 1.0, DT_SINGLE);
+    let lab = RectF::new(l.slider_x.0, y - 25.0 * k, l.slider_x.0 + 180.0 * k, y - 7.0 * k);
+    draw_text(c, lab, tr(label), font(2), 0xFFFFFF, 1.0, DT_SINGLE);
     let vr = RectF::new(l.slider_x.1 + 4.0 * k, y - 11.0 * k, l.value_x1, y + 11.0 * k);
     draw_text(c, vr, &slider_text(i, val), font(3), 0xFFFFFF, 1.0, DT_SINGLE | DT_RIGHT);
+}
+
+fn draw_slider(c: &mut Canvas, l: &Layout, i: usize, val: i32, accent: (u8, u8, u8), hovered: bool) {
+    draw_slider_at(c, l, l.slider_y[i], i, val, accent, hovered, SLIDER_LABELS[i]);
 }
 
 // Shared renderer for the in-window preview box AND the floating preview on the real screen:
@@ -2265,7 +2440,7 @@ fn draw_settings(app: &App, hwnd: HWND) {
     accent_bar(&mut c, 42.0 * k, 238.0 * k, 16.0 * k, k);
     draw_text(&mut c, RectF::new(54.0 * k, 236.0 * k, 400.0 * k, 256.0 * k), tr("ГЕОМЕТРИЯ И ЦВЕТ"), font(3), 0xFFFFFF, 1.0, DT_SINGLE);
     // sub-page switcher + reset button
-    for i in 0..2 {
+    for i in 0..3 {
         let r = l.page_tabs[i];
         let sel = main_page == i;
         let hovt = hov == Hit::MainPage(i);
@@ -2278,16 +2453,16 @@ fn draw_settings(app: &App, hwnd: HWND) {
                   0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER);
     }
     draw_button(&mut c, l.reset, tr("Сброс настроек"), hov == Hit::Reset, k);
-    let pv = RectF::new(42.0 * k, 406.0 * k, 170.0 * k, 734.0 * k);
-    draw_preview(&mut c, pv, &cfg, k, hov);
+    let pv = RectF::new(42.0 * k, 360.0 * k, 170.0 * k, 628.0 * k);
+    if main_page != 2 { draw_preview(&mut c, pv, &cfg, k, hov); }
 
     if main_page == 0 {
-        // segmented control: 6 reticle shapes
+        // segmented control: 7 reticle shapes
         let seg = l.seg;
         c.fill_rr(seg, 12.0 * k, p.panel, 1.0);
         c.stroke_rr(seg, 12.0 * k, 1.0 * k, (255, 255, 255), 0.07);
-        let sw = (seg.w() - 8.0 * k) / 6.0;
-        for i in 0..6 {
+        let sw = (seg.w() - 8.0 * k) / 7.0;
+        for i in 0..7 {
             let r = RectF::new(seg.x0 + 4.0 * k + i as f32 * sw, seg.y0 + 4.0 * k,
                                seg.x0 + 4.0 * k + (i + 1) as f32 * sw, seg.y1 - 4.0 * k);
             let sel = cfg.style == i;
@@ -2331,7 +2506,7 @@ fn draw_settings(app: &App, hwnd: HWND) {
         else { c.fill_rr(pill, 8.0 * k, p.field, 1.0); }
         c.stroke_rr(pill, 8.0 * k, 1.0 * k, (255, 255, 255), if chov { 0.55 } else { 0.18 });
         draw_text(&mut c, pill, tr("ПАЛИТРА"), font(1), 0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER);
-    } else {
+    } else if main_page == 1 {
         // effects: opacity, outline, offsets, glow, shadow
         for j in 0..6 {
             let i = 7 + j;
@@ -2346,14 +2521,113 @@ fn draw_settings(app: &App, hwnd: HWND) {
         draw_text(&mut c, RectF::new(42.0 * k, 662.0 * k, 518.0 * k, 684.0 * k),
                   &format!("{}: R {}  G {}  B {}  #{:06X}", tr("Цвет"), r0, g0, b0, cur),
                   font(1), 0xFFFFFF, 0.72, DT_SINGLE);
+    } else {
+        // ---------- pixel-art crosshair editor ----------
+        let tool = UI.with(|u| u.borrow().pix_tool);
+        let mirror = UI.with(|u| u.borrow().pix_mirror);
+        let grid = l.pix_grid;
+        c.fill_rr(grid, 10.0 * k, (7, 10, 14), 1.0);
+        c.stroke_rr(grid, 10.0 * k, 1.0 * k, (255, 255, 255), 0.10);
+        let n = crate::PIX_N;
+        let cell = grid.w() / n as f32;
+        let main_rgb = rgb(cfg.color & 0xFFFFFF);
+        let pad = 1.2 * k;
+        for row in 0..n {
+            for col in 0..n {
+                let idx = row * n + col;
+                let v = cfg.pixel_data[idx];
+                let x0 = grid.x0 + col as f32 * cell;
+                let y0 = grid.y0 + row as f32 * cell;
+                let rc = RectF::new(x0 + pad, y0 + pad, x0 + cell - pad, y0 + cell - pad);
+                let hovc = hov == Hit::PixCell(idx);
+                if v == 1 {
+                    c.fill_rr(rc, 2.5 * k, main_rgb, 1.0);
+                    if hovc { c.stroke_rr(rc, 2.5 * k, 1.4 * k, (255, 255, 255), 0.80); }
+                } else if v == 2 {
+                    c.fill_rr(rc, 2.5 * k, (255, 255, 255), 1.0);
+                    if hovc { c.stroke_rr(rc, 2.5 * k, 1.4 * k, p.accent_line, 0.95); }
+                } else {
+                    c.fill_rr(rc, 2.5 * k, (255, 255, 255), if hovc { 0.14 } else { 0.045 });
+                    if hovc { c.stroke_rr(rc, 2.5 * k, 1.0 * k, (255, 255, 255), 0.45); }
+                    if row == n / 2 && col == n / 2 {
+                        c.fill_circle(x0 + cell * 0.5, y0 + cell * 0.5, 1.6 * k, p.accent_line, 0.85);
+                    }
+                }
+            }
+        }
+        // brush tools 2x2
+        for i in 0..4 {
+            let r = l.pix_tools[i];
+            let sel = i < 3 && tool == i;
+            let hovb = hov == Hit::PixTool(i);
+            if sel { vgrad_rr(&mut c, r, 9.0 * k, p.accent1, p.accent2, 1.0, 1.0); }
+            else {
+                c.fill_rr(r, 9.0 * k, if hovb { p.button_hover } else { p.panel }, 1.0);
+                c.stroke_rr(r, 9.0 * k, 1.0 * k, (255, 255, 255), if hovb { 0.35 } else { 0.08 });
+            }
+            let (tw, th) = if i == 3 { (12.0 * k, 12.0 * k) } else { (10.0 * k, 10.0 * k) };
+            let (tx, ty) = (r.x0 + 10.0 * k, r.cy() - th * 0.5);
+            if i == 0 { c.fill_circle(tx + tw * 0.5, ty + th * 0.5, 4.0 * k, main_rgb, 1.0); }
+            else if i == 1 { c.fill_circle(tx + tw * 0.5, ty + th * 0.5, 4.0 * k, (255, 255, 255), 1.0); }
+            else if i == 2 {
+                c.line_cap(tx, ty + th, tx + tw, ty, 2.2 * k, if sel { (255, 255, 255) } else { (255, 255, 255) }, 0.85);
+            } else {
+                // circular arrow for "rotate 90°": a ring arc with a small arrowhead
+                for a in 0..22 {
+                    let ang = (a as f32 / 22.0) * 4.9 - 2.4;
+                    c.fill_circle(tx + tw * 0.5 + ang.cos() * 4.2 * k, ty + th * 0.5 + ang.sin() * 4.2 * k, 1.1 * k, (255, 255, 255), 0.9);
+                }
+                c.fill_circle(tx + tw * 0.5 + 4.2 * k, ty + th * 0.5 - 2.4 * k, 1.8 * k, (255, 255, 255), 0.95);
+            }
+            draw_text(&mut c, RectF::new(r.x0 + 24.0 * k, r.y0, r.x1 - 4.0 * k, r.y1), tr(PIX_TOOL_LABELS[i]),
+                      font(if sel { 3 } else { 2 }), 0xFFFFFF, 1.0, DT_SINGLE | DT_ELLIPSIS);
+        }
+        // horizontal mirror toggle
+        draw_toggle(&mut c, l.pix_mirror, tr("Зеркало X"), mirror, hov == Hit::PixMirror, k);
+        draw_text(&mut c, RectF::new(326.0 * k, 440.0 * k, 518.0 * k, 459.0 * k),
+                  tr("Кликните или проведите мышью"), font(1), 0xFFFFFF, 0.80, DT_SINGLE | DT_ELLIPSIS);
+        draw_text(&mut c, RectF::new(326.0 * k, 462.0 * k, 518.0 * k, 481.0 * k),
+                  tr("Кисть — цвет, Белый — акцент"), font(1), 0xFFFFFF, 0.55, DT_SINGLE | DT_ELLIPSIS);
+        draw_text(&mut c, RectF::new(326.0 * k, 486.0 * k, 518.0 * k, 504.0 * k),
+                  tr("ШАБЛОНЫ"), font(2), 0xFFFFFF, 0.85, DT_SINGLE);
+        for i in 0..6 {
+            let r = l.pix_tpl[i];
+            let hovb = hov == Hit::PixTpl(i);
+            c.fill_rr(r, 9.0 * k, if hovb { p.button_hover } else { p.panel }, 1.0);
+            c.stroke_rr(r, 9.0 * k, 1.0 * k, (255, 255, 255), if hovb { 0.40 } else { 0.10 });
+            draw_text(&mut c, r, tr(PIX_TPL_LABELS[i]), font(2), 0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER);
+        }
+        // colour button
+        let cr = l.pix_color;
+        let chov = hov == Hit::PixColor;
+        let cur = cfg.color & 0xFFFFFF;
+        c.fill_rr(cr, 9.0 * k, if chov { p.button_hover } else { p.button }, 0.96);
+        c.stroke_rr(cr, 9.0 * k, if chov { 1.5 * k } else { 1.0 * k },
+                    if chov { p.accent_line } else { (255, 255, 255) }, if chov { 0.70 } else { 0.12 });
+        c.fill_circle(cr.x0 + 17.0 * k, cr.cy(), 8.0 * k, main_rgb, 1.0);
+        c.stroke_circle(cr.x0 + 17.0 * k, cr.cy(), 8.0 * k, 1.0 * k, (255, 255, 255), 0.35);
+        draw_text(&mut c, RectF::new(cr.x0 + 32.0 * k, cr.y0, cr.x1 - 8.0 * k, cr.y1),
+                  &format!("{} #{:06X}", tr("Цвет"), cur), font(2), 0xFFFFFF, 1.0, DT_SINGLE);
+        // cell size + rotation apply to the finished pixel art
+        draw_slider_at(&mut c, &l, l.pix_slider_y[0], PIX_SLIDER_IDX[0], slider_val(&cfg, PIX_SLIDER_IDX[0]),
+                       p.accent_line, hov == Hit::Slider(PIX_SLIDER_IDX[0]), "Размер клетки");
+        draw_slider_at(&mut c, &l, l.pix_slider_y[1], PIX_SLIDER_IDX[1], slider_val(&cfg, PIX_SLIDER_IDX[1]),
+                       p.accent_line, hov == Hit::Slider(PIX_SLIDER_IDX[1]), SLIDER_LABELS[PIX_SLIDER_IDX[1]]);
     }
 
     // card 3 : toggles
     card(&mut c, l.card3, k);
     accent_bar(&mut c, 42.0 * k, 778.0 * k, 16.0 * k, k);
     draw_text(&mut c, RectF::new(54.0 * k, 776.0 * k, 500.0 * k, 796.0 * k), tr("ЭЛЕМЕНТЫ И ПОВЕДЕНИЕ"), font(3), 0xFFFFFF, 1.0, DT_SINGLE);
-    for i in 0..3 {
-        draw_toggle(&mut c, l.toggle[i], tr(TOGGLE_LABELS[i]), toggle_val(&cfg, i), hov == Hit::Toggle(i), k);
+    if main_page == 2 {
+        draw_text(&mut c, RectF::new(42.0 * k, 806.0 * k, 518.0 * k, 838.0 * k),
+                  tr("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам"),
+                  font(1), 0xFFFFFF, 0.55, DT_SINGLE | DT_ELLIPSIS);
+        draw_toggle(&mut c, l.toggle[2], tr(TOGGLE_LABELS[2]), toggle_val(&cfg, 2), hov == Hit::Toggle(2), k);
+    } else {
+        for i in 0..3 {
+            draw_toggle(&mut c, l.toggle[i], tr(TOGGLE_LABELS[i]), toggle_val(&cfg, i), hov == Hit::Toggle(i), k);
+        }
     }
     }
 
@@ -2864,6 +3138,19 @@ pub unsafe extern "system" fn settings_proc2(hwnd: HWND, msg: u32, wp: WPARAM, l
                 picker::theme_drag_move(hwnd, x - rp as f32, y, l.k);
                 return 0;
             }
+            let (pix_drag, main_page, pix_tool) = UI.with(|u| {
+                let s = u.borrow(); (s.pix_drag, s.main_page, s.pix_tool)
+            });
+            if pix_drag != 0 && tab == 0 && main_page == 2 {
+                let (col, row) = pixel_grid_cell(&l, x - rp as f32, y);
+                let last = UI.with(|u| u.borrow().pix_last);
+                if (col, row) != last {
+                    UI.with(|u| u.borrow_mut().pix_last = (col, row));
+                    let val = if pix_drag == 2 { 0 } else { match pix_tool { 0 => 1, 1 => 2, _ => 0 } };
+                    pixel_paint_line(last.0, last.1, col, row, val);
+                }
+                return 0;
+            }
             if let Some(i) = dragging {
                 if tab == 0 { apply_slider(i, slider_from_x(&l, i, x - rp as f32)); }
             } else {
@@ -2934,10 +3221,45 @@ pub unsafe extern "system" fn settings_proc2(hwnd: HWND, msg: u32, wp: WPARAM, l
                 Hit::ProcField => { toggle_popup(hwnd); }
                 Hit::Refresh => { APP.with(|c| if let Ok(mut a) = c.try_borrow_mut() { refresh_processes(&mut a); }); }
                 Hit::MainPage(i) => {
-                    UI.with(|u| { let mut s = u.borrow_mut(); s.main_page = i.min(1); s.drag = None; s.hover = Hit::None; });
+                    let page = i.min(2);
+                    UI.with(|u| { let mut s = u.borrow_mut(); s.main_page = page; s.drag = None; s.pix_drag = 0; s.hover = Hit::None; });
+                    if page == 2 {
+                        // entering the pixel editor always switches the reticle to the custom pixel mode
+                        APP.with(|c| if let Ok(mut a) = c.try_borrow_mut() {
+                            if a.cfg.style != 6 { a.cfg.style = 6; save_config(&a); update_overlay(&mut a); }
+                        });
+                    }
                     invalidate(hwnd);
                 }
-                Hit::Segment(i) => set_style(i),
+                Hit::PixTool(i) => {
+                    if i == 3 { pixel_rotate(); }
+                    else {
+                        UI.with(|u| u.borrow_mut().pix_tool = i.min(2));
+                        invalidate(hwnd);
+                    }
+                }
+                Hit::PixCell(idx) => {
+                    let col = (idx % crate::PIX_N) as i32;
+                    let row = (idx / crate::PIX_N) as i32;
+                    let tool = UI.with(|u| u.borrow().pix_tool);
+                    let val = match tool { 0 => 1, 1 => 2, _ => 0 };
+                    UI.with(|u| { let mut s = u.borrow_mut(); s.pix_drag = 1; s.pix_last = (col, row); });
+                    SetCapture(hwnd);
+                    pixel_paint(col, row, val);
+                }
+                Hit::PixMirror => {
+                    UI.with(|u| { let mut s = u.borrow_mut(); s.pix_mirror = !s.pix_mirror; });
+                    invalidate(hwnd);
+                }
+                Hit::PixTpl(i) => pixel_apply_template(i),
+                Hit::PixColor => picker::picker_open(hwnd),
+                Hit::Segment(i) => {
+                    set_style(i);
+                    if i == 6 {
+                        UI.with(|u| { let mut s = u.borrow_mut(); s.main_page = 2; s.hover = Hit::None; });
+                        invalidate(hwnd);
+                    }
+                }
                 Hit::Slider(i) => {
                     UI.with(|u| u.borrow_mut().drag = Some(i));
                     SetCapture(hwnd);
@@ -2956,15 +3278,17 @@ pub unsafe extern "system" fn settings_proc2(hwnd: HWND, msg: u32, wp: WPARAM, l
             0
         }
         WM_LBUTTONUP => {
-            let (had, had_modal, had_theme) = UI.with(|u| {
+            let (had, had_modal, had_theme, had_pix) = UI.with(|u| {
                 let mut s = u.borrow_mut();
                 let h = s.drag.is_some(); s.drag = None;
                 let m = s.pick_modal.drag != 0; s.pick_modal.drag = 0;
                 let t = s.pick_theme.drag != 0; // theme_drag_end() clears it and persists the colour
-                (h, m, t)
+                let p = s.pix_drag != 0; s.pix_drag = 0; s.pix_last = (-1, -1);
+                (h, m, t, p)
             });
-            if had || had_modal { ReleaseCapture(); }
+            if had || had_modal || had_pix { ReleaseCapture(); }
             if had_theme { picker::theme_drag_end(hwnd); ReleaseCapture(); }
+            if had_pix { APP.with(|c| { if let Ok(a) = c.try_borrow() { save_config(&a); } }); }
             0
         }
         WM_MOUSEWHEEL => {
@@ -2979,7 +3303,7 @@ pub unsafe extern "system" fn settings_proc2(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
             0
         }
-        0x0204 => { // WM_RBUTTONDOWN: right click clears a saved colour cell (modal or theme card)
+        0x0204 => { // WM_RBUTTONDOWN: right click clears a saved colour cell, or erases pixels on the Pixels page
             let (x, y) = lp_xy(lp);
             let mut rc: RECT = zeroed();
             GetClientRect(hwnd, &mut rc);
@@ -2987,13 +3311,34 @@ pub unsafe extern "system" fn settings_proc2(hwnd: HWND, msg: u32, wp: WPARAM, l
             if UI.with(|u| u.borrow().picker_open) {
                 picker::picker_rbuttondown(hwnd, x, y, cw, rc.bottom - rc.top);
             } else {
-                let tab = UI.with(|u| u.borrow().tab);
+                let (tab, page) = UI.with(|u| { let s = u.borrow(); (s.tab, s.main_page) });
                 if tab == 1 {
                     let rp = rail_px(cw);
                     let l = Layout::new((cw - rp).max(100));
                     let code = picker::ThemeLayout::new(l.k).hit(x - rp as f32, y);
                     if code >= 0 { picker::theme_rbuttondown(hwnd, code); }
+                } else if tab == 0 && page == 2 {
+                    // right mouse button drag erases cells
+                    let rp = rail_px(cw);
+                    let l = Layout::new((cw - rp).max(100));
+                    if l.pix_grid.contains(x - rp as f32, y) {
+                        let (col, row) = pixel_grid_cell(&l, x - rp as f32, y);
+                        UI.with(|u| { let mut s = u.borrow_mut(); s.pix_drag = 2; s.pix_last = (col, row); });
+                        SetCapture(hwnd);
+                        pixel_paint(col, row, 0);
+                    }
                 }
+            }
+            0
+        }
+        0x0205 => { // WM_RBUTTONUP: finish erasing pixels
+            let had = UI.with(|u| {
+                let mut s = u.borrow_mut();
+                let p = s.pix_drag != 0; s.pix_drag = 0; s.pix_last = (-1, -1); p
+            });
+            if had {
+                ReleaseCapture();
+                APP.with(|c| { if let Ok(a) = c.try_borrow() { save_config(&a); } });
             }
             0
         }

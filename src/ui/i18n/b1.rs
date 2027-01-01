@@ -106,6 +106,17 @@ pub static EN: &[(&str, &str)] = &[
     ("Тень", "Shadow"),
     ("Цвет", "Color"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "Offset moves the reticle from the centre; glow and shadow add depth"),
+    ("Свой", "Custom"),
+    ("Пиксели", "Pixels"),
+    ("Кисть", "Pen"),
+    ("Белый", "White"),
+    ("Ластик", "Eraser"),
+    ("Зеркало X", "Mirror X"),
+    ("Кликните или проведите мышью", "Click or drag to paint"),
+    ("Кисть — цвет, Белый — акцент", "Pen: colour, White: accent"),
+    ("ШАБЛОНЫ", "TEMPLATES"),
+    ("Размер клетки", "Cell size"),
+    ("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам", "In Custom mode the dot and circle are off — paint the reticle cell by cell"),
 ];
 
 pub static ZH: &[(&str, &str)] = &[
@@ -216,6 +227,17 @@ pub static ZH: &[(&str, &str)] = &[
     ("Тень", "阴影"),
     ("Цвет", "颜色"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "偏移可使准星偏离中心，发光和阴影增加立体感"),
+    ("Свой", "自定义"),
+    ("Пиксели", "像素"),
+    ("Кисть", "画笔"),
+    ("Белый", "白色"),
+    ("Ластик", "橡皮擦"),
+    ("Зеркало X", "水平镜像"),
+    ("Кликните или проведите мышью", "点击或拖动绘制"),
+    ("Кисть — цвет, Белый — акцент", "画笔：准星色，白色：点缀"),
+    ("ШАБЛОНЫ", "模板"),
+    ("Размер клетки", "单元格大小"),
+    ("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам", "自定义模式下圆点和圆环已关闭——逐格绘制准星"),
 ];
 
 pub static ES: &[(&str, &str)] = &[
@@ -326,4 +348,15 @@ pub static ES: &[(&str, &str)] = &[
     ("Тень", "Sombra"),
     ("Цвет", "Color"),
     ("Смещение двигает прицел относительно центра, свечение и тень добавляют объём", "El desplazamiento mueve la mira respecto al centro; el brillo y la sombra añaden volumen"),
+    ("Свой", "Propio"),
+    ("Пиксели", "Píxeles"),
+    ("Кисть", "Lápiz"),
+    ("Белый", "Blanco"),
+    ("Ластик", "Borrador"),
+    ("Зеркало X", "Espejo X"),
+    ("Кликните или проведите мышью", "Haz clic o arrastra para pintar"),
+    ("Кисть — цвет, Белый — акцент", "Lápiz: color, Blanco: acento"),
+    ("ШАБЛОНЫ", "PLANTILLAS"),
+    ("Размер клетки", "Tamaño de celda"),
+    ("В режиме «Свой» точка и круг отключены — рисуйте прицел по клеткам", "En modo Personalizado el punto y el círculo están desactivados: pinta la mira celda a celda"),
 ];

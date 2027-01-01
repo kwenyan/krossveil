@@ -9,6 +9,7 @@ config system and overlay are built directly on the raw Win32 API (plain `extern
 
 ![Krossveil main window — Shape page](docs/screenshot-main.png)
 ![Krossveil main window — Effects page](docs/screenshot-effects.png)
+![Krossveil main window — Pixels editor](docs/screenshot-pixels.png)
 ![Krossveil settings](docs/screenshot-settings.png)
 
 ## Table of contents
@@ -16,6 +17,7 @@ config system and overlay are built directly on the raw Win32 API (plain `extern
 - [Overview](#overview)
 - [Features](#features)
   - [Crosshair geometry and colour](#crosshair-geometry-and-colour)
+  - [Pixel crosshair editor](#pixel-crosshair-editor)
   - [Per-process binding](#per-process-binding)
   - [Live preview and scenes](#live-preview-and-scenes)
   - [Presets](#presets)
@@ -51,16 +53,17 @@ The program is a single native executable (under 1 MB in release mode):
 
 The main **Crosshair** tab gives full control over the reticle:
 
-The **Crosshair** tab is split into two sub-pages — **Shape** and **Effects** — with a **Reset settings**
-button always at hand.
+The **Crosshair** tab is split into three sub-pages — **Shape**, **Effects** and **Pixels** — with a **Reset
+settings** button always at hand.
 
-- **6 shapes:** classic cross, diagonal cross (X), T-shape, a shape without arms (dot / circle only), **corner
-  brackets** and **diamond**.
-- **13 sliders across the two pages:**
+- **7 shapes:** classic cross, diagonal cross (X), T-shape, a shape without arms (dot / circle only), **corner
+  brackets**, **diamond** and **Custom** (your own pixel-art reticle, see below).
+- **13 sliders across the Shape, Effects and Pixels pages:**
   - **Shape:** arm length X (horizontal arms), arm length Y (vertical arms), gap between the arms and the centre,
     thickness, rotation angle (0–180°), dot radius, circle radius.
   - **Effects:** opacity, outline thickness, horizontal offset, vertical offset, soft outer glow radius, drop
     shadow offset.
+  - **Pixels:** cell size (thickness) and rotation of the pixel reticle.
   - Every value is shown next to its track (`px`, `°`, `%`, signed offsets like `-24 px` / `+16 px`).
 - **Independent horizontal and vertical arms** let you build asymmetric crosshairs, T-shapes, elongated crosses and
   custom proportions; the diamond and corner shapes use both lengths as their half-diagonals / corner arms.
@@ -76,6 +79,23 @@ button always at hand.
 - Offsets move the finished reticle relative to the centre of the bound window/monitor, so you can align it with a
   game's own crosshair or a scope.
 - Changes are applied immediately and saved automatically.
+
+### Pixel crosshair editor
+
+The **Pixels** sub-page turns the reticle into a paint-by-pixels grid, so you can draw any crosshair shape yourself:
+
+- **15 × 15 grid** — click or drag across cells to paint; each cell can be empty, filled with the main crosshair
+  colour, or filled with a white accent.
+- **Tools:** Pen (main colour), White (accent), Eraser and Rotate 90° clockwise.
+- **Right-click drag** erases cells at any time, regardless of the selected tool.
+- **Mirror X** toggle mirrors every stroke to the opposite side for perfectly symmetric reticles.
+- **6 ready templates:** Cross, X, T, Circle, Diamond and Corners — one click replaces the grid with a classic
+  shape that you can then tweak by hand.
+- **Cell size** and **Rotation** sliders scale and rotate the finished pixel reticle.
+- **Colour button** opens the colour picker; the main colour, opacity, outline, glow, shadow and offsets from the
+  other pages all apply to pixel crosshairs as well. Dot and circle radii are ignored in pixel mode.
+- Picking the **Custom** shape in the top selector keeps your pixel drawing active; the drawing is saved in the
+  config and in presets.
 
 ### Per-process binding
 
@@ -103,7 +123,7 @@ button always at hand.
   - **Take** to apply the preset to the current crosshair;
   - **Delete** to remove it.
 - A preset stores the complete reticle setup: shape, both arm lengths, gap, thickness, dot, circle, rotation,
-  colour, opacity, outline, offsets, glow and shadow.
+  colour, opacity, outline, offsets, glow, shadow and the pixel grid of a custom reticle.
 - Presets are stored separately from the main config and survive restarts; presets from older versions are loaded
   with sensible defaults for the new fields.
 
@@ -180,8 +200,9 @@ Krossveil ships with a complete default look and needs no external image files:
   displayed only when the foreground window belongs to the bound process and the crosshair is enabled.
 - **Reticle rasteriser:** every slider change rebuilds the crosshair from signed-distance fields on the CPU
   (shapes, rounded caps, outline, radial glow falloff and a shifted shadow silhouette) into a premultiplied
-  BGRA bitmap, which is uploaded to both the overlay and the preview. The preview automatically scales the reticle
-  down to fit its panel while preserving proportions and effects.
+  BGRA bitmap, which is uploaded to both the overlay and the preview. In pixel mode the 15 × 15 grid is rasterised
+  as square cells in the main and accent colours with the same glow, outline and shadow passes. The preview
+  automatically scales the reticle down to fit its panel while preserving proportions and effects.
 - **UI:** the settings window is a normal Win32 window with a custom non-client area and a fully custom-drawn client
   area (software rasteriser using GDI DIB sections). Fonts are created once at start-up; hover and drag states are
   tracked with a message loop and `TrackMouseEvent`.
@@ -207,11 +228,13 @@ Hotkeys are global (registered system-wide) and continue to work when the app is
 
 | File | Purpose |
 | --- | --- |
-| `%APPDATA%\Krossveil\config.ini` | All settings: crosshair shape, horizontal/vertical arm lengths, gap, thickness, dot, circle, rotation, colour, opacity, outline, offsets, glow, shadow, visibility, target process, custom background/icon paths, theme colour, saved custom colours, autostart/start-minimized flags, interface language |
+| `%APPDATA%\Krossveil\config.ini` | All settings: crosshair shape, horizontal/vertical arm lengths, gap, thickness, dot, circle, rotation, colour, opacity, outline, offsets, glow, shadow, pixel grid (`pixel_data`), visibility, target process, custom background/icon paths, theme colour, saved custom colours, autostart/start-minimized flags, interface language |
 | `%APPDATA%\Krossveil\presets.ini` | Named crosshair presets |
 | `%LOCALAPPDATA%\Krossveil\bin\` | Local working copy of the executable used for fast relaunch and custom icon support |
 
-The config is a plain text `key=value` file and is written automatically whenever a setting changes.
+The config is a plain text `key=value` file and is written automatically whenever a setting changes. The pixel
+grid is stored in `pixel_data` as a 225-character string (`0` empty, `1` main colour, `2` white accent, row by
+row from the top-left cell).
 
 ## Build from source
 
