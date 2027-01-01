@@ -366,7 +366,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             style: 0, arm_len: 10, arm_len_v: 10, gap: 4, thickness: 2, dot: false, dot_radius: 3,
-            circle: false, circle_radius: 30, rotation: 0, color: 0x00FF00, opacity: 100,
+            circle: false, circle_radius: 30, rotation: 0, color: 0x00FFC0, opacity: 100,
             outline: 1, offset_x: 0, offset_y: 0, glow: 0, shadow: 0,
             pixel_data: default_pixels(),
             visible: true, cursor_monitor: false, target_process: String::new(),
@@ -407,8 +407,8 @@ const CFG_KEYS: [&str; 28] = [
 // Sentinel for an empty slot in the user's saved colour cells (colours are 24-bit).
 pub const EMPTY_CUST: u32 = 0x01000000;
 
-// Base swatch for the built-in emerald look; its derived palette matches the original theme.
-pub const DEFAULT_THEME: u32 = 0x00FF80;
+// Base swatch matching the mint-teal ring of the app icon; its derived palette builds the default look.
+pub const DEFAULT_THEME: u32 = 0x00FFC0;
 // Old named themes mapped to the nearest swatch of the classic 48-colour palette.
 const OLD_PALETTE_COLORS: [u32; 6] = [0x00FF80, 0x8080FF, 0xFF8040, 0xFF80C0, 0x0080FF, 0xFF8000];
 
@@ -560,7 +560,7 @@ fn load_presets() -> Vec<Preset> {
         let num = |i: usize, d: i32| f[i].trim().parse::<i32>().unwrap_or(d);
         let flag = |i: usize| f[i].trim() == "1" || f[i].trim().eq_ignore_ascii_case("true");
         let hex = f[10].trim().trim_start_matches("0x").trim_start_matches("0X");
-        let color = u32::from_str_radix(hex, 16).map(|x| x & 0xFFFFFF).unwrap_or(0x00FF00);
+        let color = u32::from_str_radix(hex, 16).map(|x| x & 0xFFFFFF).unwrap_or(0x00FFC0);
         let arm_len = num(2, 10);
         out.push(Preset {
             name, style: num(1, 0).clamp(0, 6) as usize, arm_len, gap: num(3, 4),
