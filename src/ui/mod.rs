@@ -100,10 +100,14 @@ const WIN_DIALOG_COLORS: [u32; 48] = [
 ];
 // Crosshair colour presets in the bottom row of the main tab.
 const PRESETS: [u32; 6] = [0x00FF6A, 0x35C8FF, 0xFFFFFF, 0xFFD23F, 0xFF5C7A, 0xB47CFF];
-const SEG_LABELS: [&str; 4] = ["Крест", "X", "Т-образный", "Без лучей"];
-const SLIDER_LABELS: [&str; 8] = ["Длина лучей", "Зазор", "Толщина", "Радиус точки",
-                                  "Радиус круга", "Поворот", "Прозрачность", "Обводка"];
+const SEG_LABELS: [&str; 6] = ["Крест", "X", "Т-образный", "Без лучей", "Уголки", "Ромб"];
+const SLIDER_LABELS: [&str; 13] = [
+    "Длина лучей X", "Длина лучей Y", "Зазор", "Толщина", "Поворот",
+    "Радиус точки", "Радиус круга", "Прозрачность", "Обводка",
+    "Смещение X", "Смещение Y", "Свечение", "Тень",
+];
 const TOGGLE_LABELS: [&str; 3] = ["Точка в центре", "Круг", "Прицел виден"];
+const MAIN_PAGE_LABELS: [&str; 2] = ["Форма", "Эффекты"];
 const TAB_LABELS: [&str; 4] = ["Прицел", "Оформление", "Пресеты", "Настройки"];
 const PRESET_VISIBLE: usize = 8;
 const DISCORD_HANDLE: &str = "kwenyan";
@@ -133,7 +137,8 @@ fn hit_window(cw: i32, x: f32, y: f32, tab: usize) -> Hit {
     }
     if x < rp { return Hit::None; }
     let l = Layout::new((cw - rp as i32).max(100));
-    l.hit_for(x - rp, y, tab)
+    let page = if tab == 0 { UI.with(|u| u.borrow().main_page) } else { 0 };
+    l.hit_for(x - rp, y, tab, page)
 }
 
 #[derive(Clone, Copy)]
@@ -212,7 +217,7 @@ fn cur_pal() -> Palette { theme_palette(PAL_IDX.with(|c| c.get())) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
     None, Close, Minimize, Refresh, ProcField, Segment(usize), Slider(usize), Toggle(usize),
-    Reset, Preset(usize), Custom, Tab(usize), PickBg, ClearBg, PickIcon, ClearIcon, ResetLook, MakeShortcut,
+    MainPage(usize), Reset, Preset(usize), Custom, Tab(usize), PickBg, ClearBg, PickIcon, ClearIcon, ResetLook, MakeShortcut,
     Palette(usize), ThemePick(i16), Preview, PresetInput, PresetSave, PresetApply(usize), PresetDelete(usize),
     Autostart, StartMinimized, CopyDiscord, Lang(usize), Donate,
 }
@@ -242,6 +247,7 @@ struct UiState {
     popup_scroll: usize,
     popup_open: bool,
     tab: usize,
+    main_page: usize,
     bg_cache: Option<BgCache>,
     bg_thumb: Option<ImgCache>,
     icon_thumb: Option<ImgCache>,
@@ -261,7 +267,7 @@ thread_local! {
     static UI: RefCell<UiState> = RefCell::new(UiState {
         fonts: None, hover: Hit::None, drag: None, procs: Vec::new(),
         popup: ptr::null_mut(), popup_hover: -1, popup_scroll: 0, popup_open: false,
-        tab: 0, bg_cache: None, bg_thumb: None, icon_thumb: None,
+        tab: 0, main_page: 0, bg_cache: None, bg_thumb: None, icon_thumb: None,
         preset_name: String::new(), preset_focus: false, preset_scroll: 0, discord_copied: false,
         tab_anim: [0.0; 4], anim_last: None, content_cache: None, rail_bg: None,
         picker_open: false, pick_modal: picker::PickState::new(), pick_theme: picker::PickState::new(),
@@ -461,20 +467,35 @@ pub fn invalidate_settings() {
 }
 
 fn slider_range(i: usize) -> (i32, i32) {
-    match i { 0 => (0, 150), 1 => (0, 100), 2 => (1, 20), 3 => (1, 24),
-              4 => (4, 200), 5 => (0, 180), 6 => (10, 100), _ => (0, 6) }
+    match i {
+        0 => (0, 150), 1 => (0, 150), 2 => (0, 100), 3 => (1, 20), 4 => (0, 180),
+        5 => (1, 24), 6 => (4, 200), 7 => (10, 100), 8 => (0, 6),
+        9 => (-200, 200), 10 => (-200, 200), 11 => (0, 20), _ => (0, 12),
+    }
 }
 fn slider_val(c: &Config, i: usize) -> i32 {
-    match i { 0 => c.arm_len, 1 => c.gap, 2 => c.thickness, 3 => c.dot_radius,
-              4 => c.circle_radius, 5 => c.rotation, 6 => c.opacity, _ => c.outline }
+    match i {
+        0 => c.arm_len, 1 => c.arm_len_v, 2 => c.gap, 3 => c.thickness, 4 => c.rotation,
+        5 => c.dot_radius, 6 => c.circle_radius, 7 => c.opacity, 8 => c.outline,
+        9 => c.offset_x, 10 => c.offset_y, 11 => c.glow, _ => c.shadow,
+    }
 }
 fn set_slider_val(c: &mut Config, i: usize, v: i32) {
-    match i { 0 => c.arm_len = v, 1 => c.gap = v, 2 => c.thickness = v, 3 => c.dot_radius = v,
-              4 => c.circle_radius = v, 5 => c.rotation = v, 6 => c.opacity = v, _ => c.outline = v }
+    match i {
+        0 => c.arm_len = v, 1 => c.arm_len_v = v, 2 => c.gap = v, 3 => c.thickness = v,
+        4 => c.rotation = v, 5 => c.dot_radius = v, 6 => c.circle_radius = v, 7 => c.opacity = v,
+        8 => c.outline = v, 9 => c.offset_x = v, 10 => c.offset_y = v, 11 => c.glow = v,
+        _ => c.shadow = v,
+    }
     clamp_cfg(c);
 }
 fn slider_text(i: usize, v: i32) -> String {
-    match i { 5 => format!("{}°", v), 6 => format!("{}%", v), _ => format!("{} px", v) }
+    match i {
+        4 => format!("{}°", v),
+        7 => format!("{}%", v),
+        9 | 10 => if v == 0 { "0 px".to_string() } else { format!("{:+} px", v) },
+        _ => format!("{} px", v),
+    }
 }
 fn toggle_val(c: &Config, i: usize) -> bool {
     match i { 0 => c.dot, 1 => c.circle, _ => c.visible }
@@ -486,7 +507,7 @@ struct Layout {
     card1: RectF, field: RectF, refresh: RectF, preview_btn: RectF,
     p_field: RectF, p_save: RectF,
     s_auto: RectF, s_min: RectF, s_copy: RectF, s_langs: [RectF; 18], s_donate: RectF,
-    card2: RectF, seg: RectF, slider_y: [f32; 8], slider_x: (f32, f32), value_x1: f32,
+    card2: RectF, seg: RectF, page_tabs: [RectF; 2], slider_y: [f32; 13], slider_x: (f32, f32), value_x1: f32,
     card3: RectF, toggle: [RectF; 3], reset: RectF, color_row: RectF,
     c_card1: RectF, c_bg_prev: RectF, c_pick_bg: RectF, c_clear_bg: RectF,
     c_card2: RectF, c_icon_prev: RectF, c_pick_icon: RectF, c_clear_icon: RectF,
@@ -498,13 +519,15 @@ impl Layout {
         let r = |x0: f32, y0: f32, x1: f32, y1: f32| RectF::new(x0 * k, y0 * k, x1 * k, y1 * k);
         // content sits 44 px lower than the original single-page layout to make room for the tab bar
         let dy = 44.0;
-        let mut slider_y = [0f32; 8];
-        for i in 0..8 { slider_y[i] = (294.0 + dy + i as f32 * 36.0) * k; }
+        let mut slider_y = [0f32; 13];
+        // page 0 (shape): 7 sliders; page 1 (effects): 6 sliders
+        for i in 0..7 { slider_y[i] = (390.0 + i as f32 * 35.0) * k; }
+        for i in 0..6 { slider_y[7 + i] = (392.0 + i as f32 * 37.0) * k; }
         let zero = RectF::new(0.0, 0.0, 0.0, 0.0);
         let mut toggle = [zero; 3];
-        toggle[0] = r(42.0, 716.0, 274.0, 758.0);
-        toggle[1] = r(286.0, 716.0, 518.0, 758.0);
-        toggle[2] = r(42.0, 762.0, 518.0, 804.0);
+        toggle[0] = r(42.0, 808.0, 274.0, 842.0);
+        toggle[1] = r(286.0, 808.0, 518.0, 842.0);
+        toggle[2] = r(42.0, 848.0, 518.0, 882.0);
         let tabs = [r(30.0, 66.0, 152.0, 96.0), r(156.0, 66.0, 278.0, 96.0),
                     r(282.0, 66.0, 404.0, 96.0), r(408.0, 66.0, 530.0, 96.0)];
         let mut s_langs = [zero; 18];
@@ -520,17 +543,19 @@ impl Layout {
             tabbar: r(24.0, 62.0, 536.0, 100.0), tabs,
             card1: r(24.0, 66.0 + dy, 536.0, 168.0 + dy), field: r(42.0, 108.0 + dy, 416.0, 154.0 + dy),
             refresh: r(426.0, 108.0 + dy, 518.0, 154.0 + dy),
-            // "ПРЕДПРОСМОТР" button inside the preview box (pv = 42..174 x 314..602)
-            preview_btn: r(50.0, 564.0, 166.0, 594.0),
+            // control strip above the geometry card: two sub-pages + reset
+            page_tabs: [r(42.0, 266.0, 190.0, 302.0), r(194.0, 266.0, 342.0, 302.0)],
+            // "ПРЕДПРОСМОТР" button inside the preview box (pv = 42..170 x 406..734)
+            preview_btn: r(50.0, 696.0, 162.0, 726.0),
             p_field: r(42.0, 158.0, 388.0, 204.0), p_save: r(398.0, 158.0, 518.0, 204.0),
             s_auto: r(42.0, 166.0, 518.0, 218.0), s_min: r(42.0, 320.0, 518.0, 372.0),
             s_copy: r(396.0, 468.0, 518.0, 514.0),
             s_langs, s_donate: r(392.0, 800.0, 518.0, 840.0),
-            card2: r(24.0, 180.0 + dy, 536.0, 622.0 + dy), seg: r(42.0, 218.0 + dy, 518.0, 258.0 + dy),
+            card2: r(24.0, 224.0, 536.0, 756.0), seg: r(42.0, 310.0, 518.0, 352.0),
             slider_y, slider_x: (196.0 * k, 462.0 * k), value_x1: 516.0 * k,
-            card3: r(24.0, 634.0 + dy, 536.0, 772.0 + dy), toggle,
-            reset: r(24.0, 784.0 + dy, 184.0, 828.0 + dy),
-            color_row: r(42.0, 571.0 + dy, 518.0, 613.0 + dy),
+            card3: r(24.0, 768.0, 536.0, 884.0), toggle,
+            reset: r(366.0, 266.0, 518.0, 302.0),
+            color_row: r(42.0, 634.0, 518.0, 678.0),
             c_card1: r(24.0, 110.0, 536.0, 372.0), c_bg_prev: r(42.0, 154.0, 518.0, 300.0),
             c_pick_bg: r(42.0, 322.0, 282.0, 360.0), c_clear_bg: r(296.0, 322.0, 518.0, 360.0),
             c_card2: r(24.0, 384.0, 536.0, 656.0), c_icon_prev: r(42.0, 428.0, 138.0, 524.0),
@@ -581,24 +606,34 @@ impl Layout {
         }
         Hit::None
     }
-    fn hit(&self, x: f32, y: f32) -> Hit {
+    fn hit(&self, x: f32, y: f32, page: usize) -> Hit {
         if let Some(h) = self.hit_chrome(x, y) { return h; }
         if self.preview_btn.contains(x, y) { return Hit::Preview; }
         if self.field.contains(x, y) { return Hit::ProcField; }
         if self.refresh.contains(x, y) { return Hit::Refresh; }
-        let seg = self.seg.inset(4.0 * self.k);
-        if seg.contains(x, y) {
-            let idx = ((x - seg.x0) / seg.w() * 4.0) as usize;
-            return Hit::Segment(idx.min(3));
-        }
-        let pad = 12.0 * self.k; let hy = 15.0 * self.k;
-        for i in 0..8 {
-            if x >= self.slider_x.0 - pad && x <= self.slider_x.1 + pad
-                && y >= self.slider_y[i] - hy && y <= self.slider_y[i] + hy { return Hit::Slider(i); }
+        for i in 0..2 { if self.page_tabs[i].contains(x, y) { return Hit::MainPage(i); } }
+        if self.reset.contains(x, y) { return Hit::Reset; }
+        if page == 0 {
+            let seg = self.seg.inset(4.0 * self.k);
+            if seg.contains(x, y) {
+                let idx = ((x - seg.x0) / seg.w() * 6.0) as usize;
+                return Hit::Segment(idx.min(5));
+            }
+            let pad = 12.0 * self.k; let hy = 15.0 * self.k;
+            for i in 0..7 {
+                if x >= self.slider_x.0 - pad && x <= self.slider_x.1 + pad
+                    && y >= self.slider_y[i] - hy && y <= self.slider_y[i] + hy { return Hit::Slider(i); }
+            }
+            if self.color_row.contains(x, y) { return Hit::Custom; }
+        } else {
+            let pad = 12.0 * self.k; let hy = 15.0 * self.k;
+            for j in 0..6 {
+                let i = 7 + j;
+                if x >= self.slider_x.0 - pad && x <= self.slider_x.1 + pad
+                    && y >= self.slider_y[i] - hy && y <= self.slider_y[i] + hy { return Hit::Slider(i); }
+            }
         }
         for i in 0..3 { if self.toggle[i].contains(x, y) { return Hit::Toggle(i); } }
-        if self.reset.contains(x, y) { return Hit::Reset; }
-        if self.color_row.contains(x, y) { return Hit::Custom; }
         Hit::None
     }
     fn hit_custom(&self, x: f32, y: f32) -> Hit {
@@ -613,9 +648,9 @@ impl Layout {
         if code >= 0 { return Hit::ThemePick(code); }
         Hit::None
     }
-    fn hit_for(&self, x: f32, y: f32, tab: usize) -> Hit {
+    fn hit_for(&self, x: f32, y: f32, tab: usize, page: usize) -> Hit {
         if tab == 1 { self.hit_custom(x, y) } else if tab == 2 { self.hit_presets(x, y) }
-        else if tab == 3 { self.hit_settings(x, y) } else { self.hit(x, y) }
+        else if tab == 3 { self.hit_settings(x, y) } else { self.hit(x, y, page) }
     }
 }
 
@@ -700,7 +735,7 @@ fn slider_from_x(l: &Layout, i: usize, x: f32) -> i32 {
 
 fn set_style(i: usize) {
     APP.with(|c| if let Ok(mut a) = c.try_borrow_mut() {
-        a.cfg.style = i % 4;
+        a.cfg.style = i % 6;
         save_config(&a);
         update_overlay(&mut a);
     });
@@ -738,7 +773,7 @@ fn reset_all() {
         update_overlay(&mut a);
         if had_look { apply_icon_choice(&mut a, ""); relaunch_for_icon(&a); }
     });
-    UI.with(|u| { let mut s = u.borrow_mut(); s.bg_cache = None; s.bg_thumb = None; s.icon_thumb = None; });
+    UI.with(|u| { let mut s = u.borrow_mut(); s.bg_cache = None; s.bg_thumb = None; s.icon_thumb = None; s.main_page = 0; });
     invalidate_settings();
 }
 
@@ -1175,11 +1210,16 @@ pub fn render_preview_bitmap(cfg: &Config) -> (i32, Vec<u32>) {
         let s = maxhalf / half;
         let mut q = cfg.clone();
         q.arm_len = ((q.arm_len as f32) * s).round() as i32;
+        q.arm_len_v = ((q.arm_len_v as f32) * s).round() as i32;
         q.gap = ((q.gap as f32) * s).round() as i32;
         q.thickness = ((q.thickness as f32) * s).round().max(1.0) as i32;
         q.dot_radius = ((q.dot_radius as f32) * s).round().max(1.0) as i32;
         q.circle_radius = ((q.circle_radius as f32) * s).round().max(2.0) as i32;
-        q.outline = 1;
+        q.outline = ((q.outline as f32) * s).round().clamp(0.0, 2.0) as i32;
+        q.offset_x = ((q.offset_x as f32) * s).round() as i32;
+        q.offset_y = ((q.offset_y as f32) * s).round() as i32;
+        q.glow = ((q.glow as f32) * s).round() as i32;
+        q.shadow = ((q.shadow as f32) * s).round() as i32;
         let r2 = render_crosshair(&q);
         sz = r2.0; pix = r2.1;
     }
@@ -2151,8 +2191,9 @@ fn draw_settings(app: &App, hwnd: HWND) {
         format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", s.preset_name, s.preset_focus, s.preset_scroll, s.discord_copied,
                 t.focus, t.hex, t.rgb[0], t.rgb[1], t.rgb[2], t.h, t.s, t.v)
     });
-    let content_key = format!("{}x{}|t{}|p{}|h{:?}|cfg{:?}|disp{}|ui{}|pr{:?}",
-                              ccw, ch, tab, pi, hov, cfg, disp, ui_key, crate::presets_list());
+    let main_page = UI.with(|u| u.borrow().main_page);
+    let content_key = format!("{}x{}|t{}|p{}|pg{}|h{:?}|cfg{:?}|disp{}|ui{}|pr{:?}",
+                              ccw, ch, tab, pi, main_page, hov, cfg, disp, ui_key, crate::presets_list());
     let cached = UI.with(|u| {
         let s = u.borrow();
         match &s.content_cache {
@@ -2219,70 +2260,101 @@ fn draw_settings(app: &App, hwnd: HWND) {
     c.line_cap(chx + 5.0 * k, chy - 2.5 * k, chx, chy + 2.5 * k, 1.7 * k, ccol, 1.0);
     draw_button(&mut c, l.refresh, tr("Обновить"), hov == Hit::Refresh, k);
 
-    // card 2 : geometry
+    // card 2 : geometry, colour and effects (two sub-pages)
     card(&mut c, l.card2, k);
     accent_bar(&mut c, 42.0 * k, 238.0 * k, 16.0 * k, k);
     draw_text(&mut c, RectF::new(54.0 * k, 236.0 * k, 400.0 * k, 256.0 * k), tr("ГЕОМЕТРИЯ И ЦВЕТ"), font(3), 0xFFFFFF, 1.0, DT_SINGLE);
-    let pv = RectF::new(42.0 * k, 314.0 * k, 174.0 * k, 602.0 * k);
-    draw_preview(&mut c, pv, &cfg, k, hov);
-    // segmented control
-    let seg = l.seg;
-    c.fill_rr(seg, 12.0 * k, p.panel, 1.0);
-    c.stroke_rr(seg, 12.0 * k, 1.0 * k, (255, 255, 255), 0.07);
-    let sw = (seg.w() - 8.0 * k) / 4.0;
-    for i in 0..4 {
-        let r = RectF::new(seg.x0 + 4.0 * k + i as f32 * sw, seg.y0 + 4.0 * k,
-                           seg.x0 + 4.0 * k + (i + 1) as f32 * sw, seg.y1 - 4.0 * k);
-        let sel = cfg.style == i;
-        let hovseg = hov == Hit::Segment(i);
-        if sel { vgrad_rr(&mut c, r.inset(1.0 * k), 9.0 * k, p.accent1, p.accent2, 1.0, 1.0); }
-        else if hovseg { c.fill_rr(r.inset(1.0 * k), 9.0 * k, (255, 255, 255), 0.06); }
-        draw_text(&mut c, r, tr(SEG_LABELS[i]), font(if sel { 3 } else { 2 }),
+    // sub-page switcher + reset button
+    for i in 0..2 {
+        let r = l.page_tabs[i];
+        let sel = main_page == i;
+        let hovt = hov == Hit::MainPage(i);
+        if sel { vgrad_rr(&mut c, r, 10.0 * k, p.accent1, p.accent2, 1.0, 1.0); }
+        else {
+            c.fill_rr(r, 10.0 * k, if hovt { p.button_hover } else { p.panel }, 1.0);
+            c.stroke_rr(r, 10.0 * k, 1.0 * k, (255, 255, 255), if hovt { 0.35 } else { 0.08 });
+        }
+        draw_text(&mut c, r, tr(MAIN_PAGE_LABELS[i]), font(if sel { 3 } else { 2 }),
                   0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER);
     }
-    for i in 0..8 {
-        draw_slider(&mut c, &l, i, slider_val(&cfg, i), p.accent_line, hov == Hit::Slider(i));
+    draw_button(&mut c, l.reset, tr("Сброс настроек"), hov == Hit::Reset, k);
+    let pv = RectF::new(42.0 * k, 406.0 * k, 170.0 * k, 734.0 * k);
+    draw_preview(&mut c, pv, &cfg, k, hov);
+
+    if main_page == 0 {
+        // segmented control: 6 reticle shapes
+        let seg = l.seg;
+        c.fill_rr(seg, 12.0 * k, p.panel, 1.0);
+        c.stroke_rr(seg, 12.0 * k, 1.0 * k, (255, 255, 255), 0.07);
+        let sw = (seg.w() - 8.0 * k) / 6.0;
+        for i in 0..6 {
+            let r = RectF::new(seg.x0 + 4.0 * k + i as f32 * sw, seg.y0 + 4.0 * k,
+                               seg.x0 + 4.0 * k + (i + 1) as f32 * sw, seg.y1 - 4.0 * k);
+            let sel = cfg.style == i;
+            let hovseg = hov == Hit::Segment(i);
+            if sel { vgrad_rr(&mut c, r.inset(1.0 * k), 9.0 * k, p.accent1, p.accent2, 1.0, 1.0); }
+            else if hovseg { c.fill_rr(r.inset(1.0 * k), 9.0 * k, (255, 255, 255), 0.06); }
+            draw_text(&mut c, r, tr(SEG_LABELS[i]), font(if sel { 3 } else { 2 }),
+                      0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER);
+        }
+        // shape sliders: 0..6 = arm X, arm Y, gap, thickness, rotation, dot radius, circle radius
+        for i in 0..7 {
+            draw_slider(&mut c, &l, i, slider_val(&cfg, i), p.accent_line, hov == Hit::Slider(i));
+        }
+        // colour of the crosshair
+        c.fill_rr(RectF::new(42.0 * k, 628.0 * k, 518.0 * k, 629.0 * k), 0.0, (255, 255, 255), 0.08);
+        let cr = l.color_row;
+        let cur = cfg.color & 0xFFFFFF;
+        let chov = hov == Hit::Custom;
+        c.fill_rr(cr, 11.0 * k, if chov { p.button_hover } else { p.button }, 0.96);
+        c.stroke_rr(cr, 11.0 * k, if chov { 1.5 * k } else { 1.0 * k },
+                    if chov { p.accent_line } else { (255, 255, 255) }, if chov { 0.70 } else { 0.10 });
+        let (ccx, ccy) = (cr.x0 + 26.0 * k, cr.cy());
+        let hue: [(u8, u8, u8); 6] = [(110, 150, 255), (150, 108, 255), (236, 110, 200), (255, 150, 110), (255, 220, 110), (120, 230, 160)];
+        for a in 0..60 {
+            let t = a as f32 / 60.0 * 6.0; let i0 = (t as usize) % 6; let i1 = (i0 + 1) % 6; let f = t - t.floor();
+            let col = ((hue[i0].0 as f32 + (hue[i1].0 as f32 - hue[i0].0 as f32) * f) as u8,
+                       (hue[i0].1 as f32 + (hue[i1].1 as f32 - hue[i0].1 as f32) * f) as u8,
+                       (hue[i0].2 as f32 + (hue[i1].2 as f32 - hue[i0].2 as f32) * f) as u8);
+            let ang = a as f32 / 60.0 * std::f32::consts::TAU;
+            c.fill_circle(ccx + ang.cos() * 15.0 * k, ccy + ang.sin() * 15.0 * k, 2.1 * k, col, 1.0);
+        }
+        c.fill_circle(ccx, ccy, 11.5 * k, rgb(cur), 1.0);
+        c.stroke_circle(ccx, ccy, 11.5 * k, 1.2 * k, (255, 255, 255), 0.35);
+        let (r0, g0, b0) = rgb(cur);
+        draw_text(&mut c, RectF::new(cr.x0 + 54.0 * k, cr.y0 + 4.0 * k, cr.x0 + 300.0 * k, cr.y0 + 24.0 * k),
+                  tr("ЦВЕТ ПРИЦЕЛА"), font(3), 0xFFFFFF, 1.0, DT_SINGLE);
+        draw_text(&mut c, RectF::new(cr.x0 + 54.0 * k, cr.y0 + 22.0 * k, cr.x1 - 100.0 * k, cr.y1 - 3.0 * k),
+                  &format!("R {}   G {}   B {}   #{:06X}", r0, g0, b0, cur), font(1), 0xFFFFFF, 0.72, DT_SINGLE);
+        let pill = RectF::new(cr.x1 - 96.0 * k, cr.cy() - 14.0 * k, cr.x1 - 10.0 * k, cr.cy() + 14.0 * k);
+        if chov { vgrad_rr(&mut c, pill, 8.0 * k, p.accent1, p.accent2, 1.0, 1.0); }
+        else { c.fill_rr(pill, 8.0 * k, p.field, 1.0); }
+        c.stroke_rr(pill, 8.0 * k, 1.0 * k, (255, 255, 255), if chov { 0.55 } else { 0.18 });
+        draw_text(&mut c, pill, tr("ПАЛИТРА"), font(1), 0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER);
+    } else {
+        // effects: opacity, outline, offsets, glow, shadow
+        for j in 0..6 {
+            let i = 7 + j;
+            draw_slider(&mut c, &l, i, slider_val(&cfg, i), p.accent_line, hov == Hit::Slider(i));
+        }
+        c.fill_rr(RectF::new(42.0 * k, 630.0 * k, 518.0 * k, 631.0 * k), 0.0, (255, 255, 255), 0.08);
+        let cur = cfg.color & 0xFFFFFF;
+        let (r0, g0, b0) = rgb(cur);
+        draw_text(&mut c, RectF::new(42.0 * k, 638.0 * k, 518.0 * k, 660.0 * k),
+                  tr("Смещение двигает прицел относительно центра, свечение и тень добавляют объём"),
+                  font(1), 0xFFFFFF, 0.55, DT_SINGLE | DT_ELLIPSIS);
+        draw_text(&mut c, RectF::new(42.0 * k, 662.0 * k, 518.0 * k, 684.0 * k),
+                  &format!("{}: R {}  G {}  B {}  #{:06X}", tr("Цвет"), r0, g0, b0, cur),
+                  font(1), 0xFFFFFF, 0.72, DT_SINGLE);
     }
-    // colour of the crosshair: lives inside the "ГЕОМЕТРИЯ И ЦВЕТ" card, under the sliders
-    c.fill_rr(RectF::new(42.0 * k, 608.0 * k, 518.0 * k, 609.0 * k), 0.0, (255, 255, 255), 0.08);
-    let cr = l.color_row;
-    let cur = cfg.color & 0xFFFFFF;
-    let chov = hov == Hit::Custom;
-    c.fill_rr(cr, 11.0 * k, if chov { p.button_hover } else { p.button }, 0.96);
-    c.stroke_rr(cr, 11.0 * k, if chov { 1.5 * k } else { 1.0 * k },
-                if chov { p.accent_line } else { (255, 255, 255) }, if chov { 0.70 } else { 0.10 });
-    let (ccx, ccy) = (cr.x0 + 26.0 * k, cr.cy());
-    let hue: [(u8, u8, u8); 6] = [(110, 150, 255), (150, 108, 255), (236, 110, 200), (255, 150, 110), (255, 220, 110), (120, 230, 160)];
-    for a in 0..60 {
-        let t = a as f32 / 60.0 * 6.0; let i0 = (t as usize) % 6; let i1 = (i0 + 1) % 6; let f = t - t.floor();
-        let col = ((hue[i0].0 as f32 + (hue[i1].0 as f32 - hue[i0].0 as f32) * f) as u8,
-                   (hue[i0].1 as f32 + (hue[i1].1 as f32 - hue[i0].1 as f32) * f) as u8,
-                   (hue[i0].2 as f32 + (hue[i1].2 as f32 - hue[i0].2 as f32) * f) as u8);
-        let ang = a as f32 / 60.0 * std::f32::consts::TAU;
-        c.fill_circle(ccx + ang.cos() * 15.0 * k, ccy + ang.sin() * 15.0 * k, 2.1 * k, col, 1.0);
-    }
-    c.fill_circle(ccx, ccy, 11.5 * k, rgb(cur), 1.0);
-    c.stroke_circle(ccx, ccy, 11.5 * k, 1.2 * k, (255, 255, 255), 0.35);
-    let (r0, g0, b0) = rgb(cur);
-    draw_text(&mut c, RectF::new(cr.x0 + 54.0 * k, cr.y0 + 4.0 * k, cr.x0 + 300.0 * k, cr.y0 + 24.0 * k),
-              tr("ЦВЕТ ПРИЦЕЛА"), font(3), 0xFFFFFF, 1.0, DT_SINGLE);
-    draw_text(&mut c, RectF::new(cr.x0 + 54.0 * k, cr.y0 + 22.0 * k, cr.x1 - 100.0 * k, cr.y1 - 3.0 * k),
-              &format!("R {}   G {}   B {}   #{:06X}", r0, g0, b0, cur), font(1), 0xFFFFFF, 0.72, DT_SINGLE);
-    let pill = RectF::new(cr.x1 - 96.0 * k, cr.cy() - 14.0 * k, cr.x1 - 10.0 * k, cr.cy() + 14.0 * k);
-    if chov { vgrad_rr(&mut c, pill, 8.0 * k, p.accent1, p.accent2, 1.0, 1.0); }
-    else { c.fill_rr(pill, 8.0 * k, p.field, 1.0); }
-    c.stroke_rr(pill, 8.0 * k, 1.0 * k, (255, 255, 255), if chov { 0.55 } else { 0.18 });
-    draw_text(&mut c, pill, tr("ПАЛИТРА"), font(1), 0xFFFFFF, 1.0, DT_SINGLE | DT_CENTER);
 
     // card 3 : toggles
     card(&mut c, l.card3, k);
-    accent_bar(&mut c, 42.0 * k, 690.0 * k, 16.0 * k, k);
-    draw_text(&mut c, RectF::new(54.0 * k, 688.0 * k, 500.0 * k, 708.0 * k), tr("ЭЛЕМЕНТЫ И ПОВЕДЕНИЕ"), font(3), 0xFFFFFF, 1.0, DT_SINGLE);
+    accent_bar(&mut c, 42.0 * k, 778.0 * k, 16.0 * k, k);
+    draw_text(&mut c, RectF::new(54.0 * k, 776.0 * k, 500.0 * k, 796.0 * k), tr("ЭЛЕМЕНТЫ И ПОВЕДЕНИЕ"), font(3), 0xFFFFFF, 1.0, DT_SINGLE);
     for i in 0..3 {
         draw_toggle(&mut c, l.toggle[i], tr(TOGGLE_LABELS[i]), toggle_val(&cfg, i), hov == Hit::Toggle(i), k);
     }
-    // bottom row
-    draw_button(&mut c, l.reset, tr("Сброс настроек"), hov == Hit::Reset, k);
     }
 
     UI.with(|u| {
@@ -2861,6 +2933,10 @@ pub unsafe extern "system" fn settings_proc2(hwnd: HWND, msg: u32, wp: WPARAM, l
                 }
                 Hit::ProcField => { toggle_popup(hwnd); }
                 Hit::Refresh => { APP.with(|c| if let Ok(mut a) = c.try_borrow_mut() { refresh_processes(&mut a); }); }
+                Hit::MainPage(i) => {
+                    UI.with(|u| { let mut s = u.borrow_mut(); s.main_page = i.min(1); s.drag = None; s.hover = Hit::None; });
+                    invalidate(hwnd);
+                }
                 Hit::Segment(i) => set_style(i),
                 Hit::Slider(i) => {
                     UI.with(|u| u.borrow_mut().drag = Some(i));

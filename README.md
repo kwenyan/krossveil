@@ -7,7 +7,8 @@ config system and overlay are built directly on the raw Win32 API (plain `extern
 > **Support the project:** all programs stay free, and any support goes toward my development in this field.
 > You can support me on Boosty: **https://boosty.to/kwenyan**
 
-![Krossveil main window](docs/screenshot-main.png)
+![Krossveil main window — Shape page](docs/screenshot-main.png)
+![Krossveil main window — Effects page](docs/screenshot-effects.png)
 ![Krossveil settings](docs/screenshot-settings.png)
 
 ## Table of contents
@@ -50,22 +51,30 @@ The program is a single native executable (under 1 MB in release mode):
 
 The main **Crosshair** tab gives full control over the reticle:
 
-- **4 shapes:** classic cross, diagonal cross (X), T-shape and a shape without arms (dot / circle only).
-- **8 sliders:**
-  - Arm length
-  - Gap between the arms and the centre
-  - Thickness
-  - Dot radius
-  - Circle radius
-  - Rotation angle
-  - Opacity
-  - Outline thickness
+The **Crosshair** tab is split into two sub-pages — **Shape** and **Effects** — with a **Reset settings**
+button always at hand.
+
+- **6 shapes:** classic cross, diagonal cross (X), T-shape, a shape without arms (dot / circle only), **corner
+  brackets** and **diamond**.
+- **13 sliders across the two pages:**
+  - **Shape:** arm length X (horizontal arms), arm length Y (vertical arms), gap between the arms and the centre,
+    thickness, rotation angle (0–180°), dot radius, circle radius.
+  - **Effects:** opacity, outline thickness, horizontal offset, vertical offset, soft outer glow radius, drop
+    shadow offset.
+  - Every value is shown next to its track (`px`, `°`, `%`, signed offsets like `-24 px` / `+16 px`).
+- **Independent horizontal and vertical arms** let you build asymmetric crosshairs, T-shapes, elongated crosses and
+  custom proportions; the diamond and corner shapes use both lengths as their half-diagonals / corner arms.
 - **3 toggles:** centre dot, circle, and crosshair visibility.
 - **Colour picker** with live preview:
   - saturation/value square and hue strip;
   - HEX input and separate R / G / B fields;
   - **16 saved custom colour cells** (shared with the theme picker), right-click a cell to clear it;
   - save the current colour into one of the cells.
+- **Effects** are composited per pixel in the same pass: soft outer glow in the crosshair colour, a black
+  anti-aliased outline around any shape, and a translucent drop shadow (both the glow and the shadow can be set to
+  zero to turn them off). They work on top of the overlay, in the mini-preview and in the large preview window.
+- Offsets move the finished reticle relative to the centre of the bound window/monitor, so you can align it with a
+  game's own crosshair or a scope.
 - Changes are applied immediately and saved automatically.
 
 ### Per-process binding
@@ -93,7 +102,10 @@ The main **Crosshair** tab gives full control over the reticle:
   - its name and a summary line (shape, arm length, rotation, colour);
   - **Take** to apply the preset to the current crosshair;
   - **Delete** to remove it.
-- Presets are stored separately from the main config and survive restarts.
+- A preset stores the complete reticle setup: shape, both arm lengths, gap, thickness, dot, circle, rotation,
+  colour, opacity, outline, offsets, glow and shadow.
+- Presets are stored separately from the main config and survive restarts; presets from older versions are loaded
+  with sensible defaults for the new fields.
 
 ### Appearance studio
 
@@ -166,6 +178,10 @@ Krossveil ships with a complete default look and needs no external image files:
 - **Overlay:** a transparent, click-through, always-on-top layered window (`WS_EX_LAYERED | WS_EX_TRANSPARENT`) is
   sized to the target monitor and painted with `UpdateLayeredWindow` using a premultiplied ARGB DIB. It is
   displayed only when the foreground window belongs to the bound process and the crosshair is enabled.
+- **Reticle rasteriser:** every slider change rebuilds the crosshair from signed-distance fields on the CPU
+  (shapes, rounded caps, outline, radial glow falloff and a shifted shadow silhouette) into a premultiplied
+  BGRA bitmap, which is uploaded to both the overlay and the preview. The preview automatically scales the reticle
+  down to fit its panel while preserving proportions and effects.
 - **UI:** the settings window is a normal Win32 window with a custom non-client area and a fully custom-drawn client
   area (software rasteriser using GDI DIB sections). Fonts are created once at start-up; hover and drag states are
   tracked with a message loop and `TrackMouseEvent`.
@@ -191,7 +207,7 @@ Hotkeys are global (registered system-wide) and continue to work when the app is
 
 | File | Purpose |
 | --- | --- |
-| `%APPDATA%\Krossveil\config.ini` | All settings: crosshair geometry and colour, visibility, target process, custom background/icon paths, theme colour, saved custom colours, autostart/start-minimized flags, interface language |
+| `%APPDATA%\Krossveil\config.ini` | All settings: crosshair shape, horizontal/vertical arm lengths, gap, thickness, dot, circle, rotation, colour, opacity, outline, offsets, glow, shadow, visibility, target process, custom background/icon paths, theme colour, saved custom colours, autostart/start-minimized flags, interface language |
 | `%APPDATA%\Krossveil\presets.ini` | Named crosshair presets |
 | `%LOCALAPPDATA%\Krossveil\bin\` | Local working copy of the executable used for fast relaunch and custom icon support |
 

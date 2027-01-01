@@ -286,7 +286,7 @@ const IDC_PROC: i32 = 118;
 const IDC_BTN_REFRESH: i32 = 119;
 const VAL_OFFSET: i32 = 100;
 
-const STYLES: [&str; 4] = ["Крест", "Косой крест (X)", "Т-образный", "Без лучей"];
+const STYLES: [&str; 6] = ["Крест", "Косой крест (X)", "Т-образный", "Без лучей", "Уголки", "Ромб"];
 
 static DPI: AtomicI32 = AtomicI32::new(96);
 static TASKBAR_MSG: AtomicU32 = AtomicU32::new(0);
@@ -300,6 +300,7 @@ fn bgr_swap(c: u32) -> u32 { ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0x
 struct Config {
     style: usize,
     arm_len: i32,
+    arm_len_v: i32, // vertical arms length (0..150)
     gap: i32,
     thickness: i32,
     dot: bool,
@@ -310,6 +311,10 @@ struct Config {
     color: u32, // 0xRRGGBB
     opacity: i32,
     outline: i32,
+    offset_x: i32, // crosshair position offset in pixels
+    offset_y: i32,
+    glow: i32,     // soft outer glow radius in pixels (0 = off)
+    shadow: i32,   // drop shadow offset in pixels (0 = off)
     visible: bool,
     cursor_monitor: bool,
     target_process: String,
@@ -326,9 +331,10 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            style: 0, arm_len: 10, gap: 4, thickness: 2, dot: false, dot_radius: 3,
+            style: 0, arm_len: 10, arm_len_v: 10, gap: 4, thickness: 2, dot: false, dot_radius: 3,
             circle: false, circle_radius: 30, rotation: 0, color: 0x00FF00, opacity: 100,
-            outline: 1, visible: true, cursor_monitor: false, target_process: String::new(),
+            outline: 1, offset_x: 0, offset_y: 0, glow: 0, shadow: 0,
+            visible: true, cursor_monitor: false, target_process: String::new(),
             bg_image: String::new(), icon_image: String::new(), palette: 0, theme_color: DEFAULT_THEME,
             custom_colors: [EMPTY_CUST; 16],
             autostart: false, start_minimized: false, lang: "ru".to_string(),
@@ -337,8 +343,9 @@ impl Default for Config {
 }
 
 fn clamp_cfg(c: &mut Config) {
-    c.style = c.style.min(3);
+    c.style = c.style.min(5);
     c.arm_len = c.arm_len.clamp(0, 150);
+    c.arm_len_v = c.arm_len_v.clamp(0, 150);
     c.gap = c.gap.clamp(0, 100);
     c.thickness = c.thickness.clamp(1, 20);
     c.dot_radius = c.dot_radius.clamp(1, 24);
@@ -346,14 +353,19 @@ fn clamp_cfg(c: &mut Config) {
     c.rotation = c.rotation.clamp(0, 180);
     c.opacity = c.opacity.clamp(10, 100);
     c.outline = c.outline.clamp(0, 6);
+    c.offset_x = c.offset_x.clamp(-200, 200);
+    c.offset_y = c.offset_y.clamp(-200, 200);
+    c.glow = c.glow.clamp(0, 20);
+    c.shadow = c.shadow.clamp(0, 12);
     c.color &= 0xFFFFFF;
     c.theme_color &= 0xFFFFFF;
 }
 
-const CFG_KEYS: [&str; 22] = [
+const CFG_KEYS: [&str; 27] = [
     "style", "arm_len", "gap", "thickness", "dot", "dot_radius", "circle", "circle_radius",
     "rotation", "color", "opacity", "outline", "visible", "cursor_monitor", "target_process",
     "bg_image", "icon_image", "theme_color", "custom_colors", "autostart", "start_minimized", "lang",
+    "arm_len_v", "offset_x", "offset_y", "glow", "shadow",
 ];
 
 // Sentinel for an empty slot in the user's saved colour cells (colours are 24-bit).
@@ -384,6 +396,11 @@ fn load_config(path: &Path) -> Config {
                 match k {
                     "style" => c.style = v.parse().unwrap_or(c.style),
                     "arm_len" => c.arm_len = v.parse().unwrap_or(c.arm_len),
+                    "arm_len_v" => c.arm_len_v = v.parse().unwrap_or(c.arm_len_v),
+                    "offset_x" => c.offset_x = v.parse().unwrap_or(c.offset_x),
+                    "offset_y" => c.offset_y = v.parse().unwrap_or(c.offset_y),
+                    "glow" => c.glow = v.parse().unwrap_or(c.glow),
+                    "shadow" => c.shadow = v.parse().unwrap_or(c.shadow),
                     "gap" => c.gap = v.parse().unwrap_or(c.gap),
                     "thickness" => c.thickness = v.parse().unwrap_or(c.thickness),
                     "dot" => c.dot = b,
@@ -440,6 +457,8 @@ fn save_config(app: &App) {
         format!("{}", c.cursor_monitor as i32), c.target_process.clone(),
         c.bg_image.clone(), c.icon_image.clone(), format!("0x{:06X}", c.theme_color), cust.join(","),
         format!("{}", c.autostart as i32), format!("{}", c.start_minimized as i32), c.lang.clone(),
+        format!("{}", c.arm_len_v), format!("{}", c.offset_x), format!("{}", c.offset_y),
+        format!("{}", c.glow), format!("{}", c.shadow),
     ];
     let mut text = String::new();
     for i in 0..CFG_KEYS.len() {
@@ -458,22 +477,25 @@ fn save_config(app: &App) {
 #[derive(Clone, Debug)]
 pub struct Preset {
     pub name: String,
-    pub style: usize, pub arm_len: i32, pub gap: i32, pub thickness: i32,
+    pub style: usize, pub arm_len: i32, pub arm_len_v: i32, pub gap: i32, pub thickness: i32,
     pub dot: bool, pub dot_radius: i32, pub circle: bool, pub circle_radius: i32,
     pub rotation: i32, pub color: u32, pub opacity: i32, pub outline: i32,
+    pub offset_x: i32, pub offset_y: i32, pub glow: i32, pub shadow: i32,
 }
 impl Preset {
     fn from_cfg(name: &str, c: &Config) -> Preset {
-        Preset { name: name.to_string(), style: c.style, arm_len: c.arm_len, gap: c.gap,
-                 thickness: c.thickness, dot: c.dot, dot_radius: c.dot_radius, circle: c.circle,
-                 circle_radius: c.circle_radius, rotation: c.rotation, color: c.color,
-                 opacity: c.opacity, outline: c.outline }
+        Preset { name: name.to_string(), style: c.style, arm_len: c.arm_len, arm_len_v: c.arm_len_v,
+                 gap: c.gap, thickness: c.thickness, dot: c.dot, dot_radius: c.dot_radius,
+                 circle: c.circle, circle_radius: c.circle_radius, rotation: c.rotation,
+                 color: c.color, opacity: c.opacity, outline: c.outline,
+                 offset_x: c.offset_x, offset_y: c.offset_y, glow: c.glow, shadow: c.shadow }
     }
     fn apply_to(&self, c: &mut Config) {
-        c.style = self.style; c.arm_len = self.arm_len; c.gap = self.gap;
+        c.style = self.style; c.arm_len = self.arm_len; c.arm_len_v = self.arm_len_v; c.gap = self.gap;
         c.thickness = self.thickness; c.dot = self.dot; c.dot_radius = self.dot_radius;
         c.circle = self.circle; c.circle_radius = self.circle_radius; c.rotation = self.rotation;
         c.color = self.color; c.opacity = self.opacity; c.outline = self.outline;
+        c.offset_x = self.offset_x; c.offset_y = self.offset_y; c.glow = self.glow; c.shadow = self.shadow;
     }
 }
 
@@ -499,11 +521,17 @@ fn load_presets() -> Vec<Preset> {
         let flag = |i: usize| f[i].trim() == "1" || f[i].trim().eq_ignore_ascii_case("true");
         let hex = f[10].trim().trim_start_matches("0x").trim_start_matches("0X");
         let color = u32::from_str_radix(hex, 16).map(|x| x & 0xFFFFFF).unwrap_or(0x00FF00);
+        let arm_len = num(2, 10);
         out.push(Preset {
-            name, style: num(1, 0).clamp(0, 3) as usize, arm_len: num(2, 10), gap: num(3, 4),
+            name, style: num(1, 0).clamp(0, 5) as usize, arm_len, gap: num(3, 4),
+            arm_len_v: if f.len() > 13 { num(13, arm_len) } else { arm_len },
             thickness: num(4, 2), dot: flag(5), dot_radius: num(6, 3), circle: flag(7),
             circle_radius: num(8, 30), rotation: num(9, 0), color, opacity: num(11, 100),
             outline: num(12, 1),
+            offset_x: if f.len() > 14 { num(14, 0) } else { 0 },
+            offset_y: if f.len() > 15 { num(15, 0) } else { 0 },
+            glow: if f.len() > 16 { num(16, 0) } else { 0 },
+            shadow: if f.len() > 17 { num(17, 0) } else { 0 },
         });
     }
     out
@@ -512,10 +540,11 @@ fn load_presets() -> Vec<Preset> {
 fn save_presets(list: &[Preset]) {
     let mut text = String::new();
     for p in list {
-        text.push_str(&format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|0x{:06X}|{}|{}\n",
+        text.push_str(&format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|0x{:06X}|{}|{}|{}|{}|{}|{}|{}\n",
             clean_preset_name(&p.name), p.style, p.arm_len, p.gap, p.thickness,
             p.dot as i32, p.dot_radius, p.circle as i32, p.circle_radius, p.rotation,
-            p.color & 0xFFFFFF, p.opacity, p.outline));
+            p.color & 0xFFFFFF, p.opacity, p.outline,
+            p.arm_len_v, p.offset_x, p.offset_y, p.glow, p.shadow));
     }
     let path = presets_path();
     if let Some(dir) = path.parent() { let _ = fs::create_dir_all(dir); }
@@ -634,62 +663,167 @@ fn render_crosshair(cfg: &Config) -> (i32, Vec<u32>) { render_crosshair_ex(cfg, 
 
 // zf > 1 renders the same crosshair magnified by an integer factor (for the on-screen preview).
 fn render_crosshair_ex(cfg: &Config, zf: f32) -> (i32, Vec<u32>) {
-    let style = cfg.style.min(3) as i32;
-    let arms_on = style != 3 && cfg.arm_len > 0;
+    // style: 0 cross, 1 diagonal cross (X), 2 T-shape, 3 no arms, 4 corner brackets, 5 diamond
+    let style = cfg.style.min(5) as i32;
+    let has_arm_x = cfg.arm_len > 0;
+    let has_arm_y = cfg.arm_len_v > 0;
+    let arms_on = (style <= 2) && (has_arm_x || has_arm_y);
+    let corners_on = (style == 4) && (has_arm_x || has_arm_y);
+    let diamond_on = (style == 5) && (has_arm_x || has_arm_y);
     let dot_on = cfg.dot && cfg.dot_radius > 0;
     let circle_on = cfg.circle && cfg.circle_radius > 0;
     let t = cfg.thickness.max(1) as f32 * zf;
+    let ht = t * 0.5;
     let outline = cfg.outline.clamp(0, 6) as f32 * zf;
     let op = cfg.opacity.clamp(10, 100) as f32 / 100.0;
-    let arm = cfg.arm_len.max(0) as f32 * zf;
+    let arm_x = cfg.arm_len.max(0) as f32 * zf;
+    let arm_y = cfg.arm_len_v.max(0) as f32 * zf;
     let gap = cfg.gap.max(0) as f32 * zf;
     let dot_r = cfg.dot_radius.max(0) as f32 * zf;
     let circ_r = cfg.circle_radius.max(0) as f32 * zf;
+    let offx = cfg.offset_x.clamp(-200, 200) as f32 * zf;
+    let offy = cfg.offset_y.clamp(-200, 200) as f32 * zf;
+    let glow = cfg.glow.clamp(0, 20) as f32 * zf;
+    let shadow = cfg.shadow.clamp(0, 12) as f32 * zf;
     let rot = cfg.rotation as f32 + if style == 1 { 45.0 } else { 0.0 };
     let (sin_a, cos_a) = rot.to_radians().sin_cos();
     let cr = ((cfg.color >> 16) & 0xFF) as f32;
     let cg = ((cfg.color >> 8) & 0xFF) as f32;
     let cb = (cfg.color & 0xFF) as f32;
 
-    let mut ext = 0.0f32;
-    if arms_on { ext = ext.max(gap + arm); }
-    if circle_on { ext = ext.max(circ_r); }
-    if dot_on { ext = ext.max(dot_r); }
-    ext += t * 0.5 + outline + 2.0;
-    let ext_i = (ext.ceil() as i32).clamp(8, 600);
+    let mut ext0 = 0.0f32;
+    if arms_on {
+        ext0 = ext0.max(gap + arm_x).max(gap + arm_y);
+    }
+    if corners_on {
+        ext0 = ext0.max((gap + arm_x).hypot(gap + arm_y));
+    }
+    if diamond_on {
+        ext0 = ext0.max(gap + arm_x).max(gap + arm_y);
+    }
+    if circle_on { ext0 = ext0.max(circ_r + ht); }
+    if dot_on { ext0 = ext0.max(dot_r); }
+    let ext = ext0 + ht + outline + glow + shadow + 2.0 + offx.abs().max(offy.abs());
+    let ext_i = (ext.ceil() as i32).clamp(8, 760);
     let size = ext_i * 2;
     let half = size as f32 * 0.5;
-    let ht = t * 0.5;
-    let mut data = vec![0u32; (size * size) as usize];
 
-    for y in 0..size {
-        for x in 0..size {
-            let px = x as f32 + 0.5 - half;
-            let py = y as f32 + 0.5 - half;
-            let mut sd = f32::INFINITY;
-            if arms_on {
-                let rx = px * cos_a + py * sin_a;
-                let ry = -px * sin_a + py * cos_a;
-                let c_arm = gap + arm * 0.5;
-                let h_arm = arm * 0.5;
+    // Signed distance to the reticle at shape-space coordinates (origin = reticle centre).
+    let shape_sd = |sx: f32, sy: f32| -> f32 {
+        let mut sd = f32::INFINITY;
+        let rotate = arms_on || corners_on || diamond_on;
+        let (rx, ry) = if rotate {
+            (sx * cos_a + sy * sin_a, -sx * sin_a + sy * cos_a)
+        } else { (sx, sy) };
+        if arms_on {
+            if arm_x > 0.0 {
+                let c_arm = gap + arm_x * 0.5;
+                let h_arm = arm_x * 0.5;
                 sd = sd.min(sd_box(rx, ry, c_arm, 0.0, h_arm, ht));
                 sd = sd.min(sd_box(rx, ry, -c_arm, 0.0, h_arm, ht));
+            }
+            if arm_y > 0.0 {
+                let c_arm = gap + arm_y * 0.5;
+                let h_arm = arm_y * 0.5;
                 sd = sd.min(sd_box(rx, ry, 0.0, c_arm, ht, h_arm));
                 if style != 2 { sd = sd.min(sd_box(rx, ry, 0.0, -c_arm, ht, h_arm)); }
             }
-            let len = (px * px + py * py).sqrt();
-            if dot_on { sd = sd.min(len - dot_r); }
-            if circle_on { sd = sd.min((len - circ_r).abs() - ht); }
-            if sd > outline + 1.0 { continue; }
-            let inner = (0.5 - sd).clamp(0.0, 1.0);
-            let outer = if outline > 0.0 { (0.5 - (sd - outline)).clamp(0.0, 1.0) } else { inner };
-            if outer <= 0.0 { continue; }
-            let ia = inner * op;
-            let a = outer * op;
-            let r8 = (cr * ia).round().clamp(0.0, 255.0) as u32;
-            let g8 = (cg * ia).round().clamp(0.0, 255.0) as u32;
-            let b8 = (cb * ia).round().clamp(0.0, 255.0) as u32;
-            let al = (a * 255.0).round().clamp(0.0, 255.0) as u32;
+        } else if corners_on {
+            // four L-shaped corner brackets reaching inward from the corners of the bounds
+            let hx = gap + arm_x;
+            let hy = gap + arm_y;
+            if arm_x > 0.0 {
+                let cx = (gap + hx) * 0.5;
+                let hw = arm_x * 0.5;
+                let yy = if arm_y > 0.0 { hy } else { gap };
+                sd = sd.min(sd_box(rx, ry, cx, yy, hw, ht));
+                sd = sd.min(sd_box(rx, ry, -cx, yy, hw, ht));
+                sd = sd.min(sd_box(rx, ry, cx, -yy, hw, ht));
+                sd = sd.min(sd_box(rx, ry, -cx, -yy, hw, ht));
+            }
+            if arm_y > 0.0 {
+                let cy = (gap + hy) * 0.5;
+                let hh = arm_y * 0.5;
+                let xx = if arm_x > 0.0 { hx } else { gap };
+                sd = sd.min(sd_box(rx, ry, xx, cy, ht, hh));
+                sd = sd.min(sd_box(rx, ry, -xx, cy, ht, hh));
+                sd = sd.min(sd_box(rx, ry, xx, -cy, ht, hh));
+                sd = sd.min(sd_box(rx, ry, -xx, -cy, ht, hh));
+            }
+        } else if diamond_on {
+            // rhombus outline with half-diagonals (gap + arm_x, gap + arm_y)
+            let a = (gap + arm_x).max(1.0);
+            let b = (gap + arm_y).max(1.0);
+            let f = rx.abs() / a + ry.abs() / b - 1.0;
+            let g = (1.0 / (a * a) + 1.0 / (b * b)).sqrt();
+            sd = sd.min(f / g - ht);
+        }
+        let len = (sx * sx + sy * sy).sqrt();
+        if dot_on { sd = sd.min(len - dot_r); }
+        if circle_on { sd = sd.min((len - circ_r).abs() - ht); }
+        sd
+    };
+
+    let mut data = vec![0u32; (size * size) as usize];
+    let cut = outline + glow + 2.0;
+    let sh_max = shadow * 1.5 + cut;
+    for y in 0..size {
+        for x in 0..size {
+            let px = x as f32 + 0.5 - half - offx;
+            let py = y as f32 + 0.5 - half - offy;
+            let sd = shape_sd(px, py);
+            if !sd.is_finite() || sd > cut + shadow * 2.0 { continue; }
+            let mut pr = 0.0f32; let mut pg = 0.0f32; let mut pb = 0.0f32; let mut pa = 0.0f32;
+
+            // 1) drop shadow (black silhouette shifted down-right)
+            if shadow > 0.0 {
+                let ssd = shape_sd(px - shadow, py - shadow);
+                if ssd <= sh_max + 1.0 && ssd.is_finite() {
+                    let cov = (0.5 - (ssd - outline)).clamp(0.0, 1.0);
+                    let a = cov * op * 0.55;
+                    if a > 0.0 { pa = a; } // black: premultiplied colour stays 0
+                }
+            }
+            // 2) soft outer glow in the crosshair colour
+            if glow > 0.0 {
+                let d = sd - outline;
+                if d < glow {
+                    let g = (1.0 - d.max(0.0) / glow).powi(2) * op * 0.65;
+                    if g > 0.0 {
+                        let a = g.clamp(0.0, 1.0);
+                        let inv = 1.0 - a;
+                        pr = cr * a + pr * inv;
+                        pg = cg * a + pg * inv;
+                        pb = cb * a + pb * inv;
+                        pa = a + pa * inv;
+                    }
+                }
+            }
+            // 3) black outline around the shape
+            if outline > 0.0 {
+                let cov = (0.5 - (sd - outline)).clamp(0.0, 1.0);
+                let a = cov * op;
+                if a > 0.0 {
+                    let inv = 1.0 - a;
+                    pr *= inv; pg *= inv; pb *= inv;
+                    pa = a + pa * inv;
+                }
+            }
+            // 4) crosshair body in the chosen colour
+            let cov = (0.5 - sd).clamp(0.0, 1.0);
+            if cov > 0.0 {
+                let a = cov * op;
+                let inv = 1.0 - a;
+                pr = cr * a + pr * inv;
+                pg = cg * a + pg * inv;
+                pb = cb * a + pb * inv;
+                pa = a + pa * inv;
+            }
+            if pa <= 0.001 { continue; }
+            let r8 = pr.round().clamp(0.0, 255.0) as u32;
+            let g8 = pg.round().clamp(0.0, 255.0) as u32;
+            let b8 = pb.round().clamp(0.0, 255.0) as u32;
+            let al = (pa * 255.0).round().clamp(0.0, 255.0) as u32;
             // premultiplied BGRA, little-endian u32: A R G B
             data[(y * size + x) as usize] = (al << 24) | (r8 << 16) | (g8 << 8) | b8;
         }
@@ -1126,7 +1260,7 @@ fn read_controls(app: &mut App) {
         let chk = |id: i32| unsafe { SendMessageW(GetDlgItem(p, id), BM_GETCHECK, 0, 0) == 1 };
         let sel = SendMessageW(GetDlgItem(p, IDC_STYLE), CB_GETCURSEL, 0, 0);
         let c = &mut app.cfg;
-        c.style = if sel > 0 && sel < 4 { sel as usize } else { 0 };
+        c.style = if sel > 0 && sel < 6 { sel as usize } else { 0 };
         c.arm_len = pos(IDC_ARM);
         c.gap = pos(IDC_GAP);
         c.thickness = pos(IDC_THICK);
